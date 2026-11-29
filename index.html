@@ -38,7 +38,19 @@
         <div class="cards" id="bcards"></div>
         <p class="hint kbdtip" style="padding:0 24px;margin:0">Keys: <span class="kbd">B</span> build <span class="kbd">WASD</span> move <span class="kbd">+ −</span> zoom</p>
       </div>
-      <div class="toast" id="toast" hidden role="status"><span id="toastT"></span></div>
+      <div class="sheet" id="info" hidden role="dialog" aria-labelledby="infoT">
+        <div class="grab"></div>
+        <div class="hd"><h3 id="infoT"></h3><button class="ibtn closeb" id="infoClose" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button></div>
+        <div class="bd" id="infoB"></div>
+      </div>
+      <div class="placebar" id="placebar" hidden>
+        <img id="pbImg" alt="">
+        <div class="info"><b id="pbName"></b><span id="pbHint"></span></div>
+        <button class="sq no" id="pbCancel" aria-label="Stop placing"><svg class="i"><use href="#i-close"/></svg></button>
+        <button class="sq yes" id="pbOk" disabled><svg class="i"><use href="#i-check"/></svg>Build</button>
+      </div>
+      <div class="costtag" id="costtag" hidden><svg class="i"><use href="#i-coin"/></svg><span id="ctT"></span></div>
+      <div class="toast" id="toast" hidden role="status"><span id="toastT"></span><button id="toastBtn" hidden>Undo</button></div>
       <div id="loading" role="status"><span>Painting the valley…</span><i><b id="loadBar"></b></i></div>
 
       <nav class="dock" id="dock">

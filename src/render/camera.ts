@@ -15,7 +15,19 @@ export interface CameraOptions {
   /** The part of the screen not covered by side panels, used to centre things. */
   viewport: () => { left: number; top: number; width: number; height: number };
   onChange: () => void;
-  onTap?: (sx: number, sy: number) => void;
+  onTap?: (sx: number, sy: number, touch: boolean) => void;
+  /** An active placing tool. `down` returns true to take over the drag (laying road) instead of panning. */
+  tool?: ToolHooks;
+}
+
+export interface ToolHooks {
+  down(sx: number, sy: number): boolean;
+  move(sx: number, sy: number): void;
+  up(sx: number, sy: number): void;
+  /** A second finger arrived: drop the drag and pinch instead. */
+  cancel(): void;
+  /** Mouse moved with no button held. */
+  hover(sx: number, sy: number): void;
 }
 
 export class Camera {
@@ -29,6 +41,9 @@ export class Camera {
   private lastTap = { t: 0, x: 0, y: 0 };
   private keys = new Set<string>();
   private dragging = false;
+  private toolId: number | null = null;
+  /** True while a building or road tool is chosen: taps place instead of double-tap zooming. */
+  placing = false;
 
   constructor(private o: CameraOptions) {
     const el = o.el;
@@ -51,6 +66,10 @@ export class Camera {
     this.clamp();
     this.o.onChange();
   }
+
+  /** Screen position of a world point. */
+  toScreen(wx: number, wy: number) { return { x: wx * this.s.z - this.s.x, y: wy * this.s.z - this.s.y }; }
+  toWorld(sx: number, sy: number) { return { x: (sx + this.s.x) / this.s.z, y: (sy + this.s.y) / this.s.z }; }
 
   zoomBy(f: number, sx?: number, sy?: number) {
     const v = this.o.viewport();
@@ -108,6 +127,8 @@ export class Camera {
   private down = (e: PointerEvent) => {
     this.o.el.setPointerCapture(e.pointerId);
     const p = this.local(e);
+    if (this.toolId !== null) { this.o.tool?.cancel(); this.toolId = null; }
+    else if (this.pointers.size === 0 && e.button === 0 && this.o.tool?.down(p.x, p.y)) this.toolId = e.pointerId;
     this.pointers.set(e.pointerId, { ...p, sx: p.x, sy: p.y, t: performance.now() });
     this.vel = { x: 0, y: 0 }; this.target = null;
     this.dragging = true; this.lastPinch = null;
@@ -117,8 +138,9 @@ export class Camera {
 
   private move = (e: PointerEvent) => {
     const p = this.pointers.get(e.pointerId);
-    if (!p) return;
     const q = this.local(e);
+    if (!p) { if (e.pointerType === 'mouse') this.o.tool?.hover(q.x, q.y); return; }
+    if (this.toolId === e.pointerId) { p.x = q.x; p.y = q.y; this.o.tool?.move(q.x, q.y); return; }
     if (this.pointers.size === 1) {
       const dx = q.x - p.x, dy = q.y - p.y;
       this.s.x -= dx; this.s.y -= dy;
@@ -144,6 +166,11 @@ export class Camera {
   private up = (e: PointerEvent) => {
     const p = this.pointers.get(e.pointerId);
     this.pointers.delete(e.pointerId);
+    if (this.toolId === e.pointerId) {
+      this.toolId = null; this.dragging = false; this.o.el.style.cursor = '';
+      if (e.type === 'pointercancel') this.o.tool?.cancel(); else this.o.tool?.up(p!.x, p!.y);
+      return;
+    }
     if (this.pointers.size === 0) {
       this.dragging = false; this.o.el.style.cursor = '';
       if (performance.now() - this.lastMove.t > 80) this.vel = { x: 0, y: 0 };
@@ -152,8 +179,8 @@ export class Camera {
     if (p && Math.hypot(p.x - p.sx, p.y - p.sy) < 8 && performance.now() - p.t < 400 && this.pointers.size === 0) {
       this.vel = { x: 0, y: 0 };
       const now = performance.now();
-      if (now - this.lastTap.t < 320 && Math.hypot(p.x - this.lastTap.x, p.y - this.lastTap.y) < 30) { this.zoomBy(1.6, p.x, p.y); this.lastTap.t = 0; }
-      else { this.lastTap = { t: now, x: p.x, y: p.y }; this.o.onTap?.(p.x, p.y); }
+      if (!this.placing && now - this.lastTap.t < 320 && Math.hypot(p.x - this.lastTap.x, p.y - this.lastTap.y) < 30) { this.zoomBy(1.6, p.x, p.y); this.lastTap.t = 0; }
+      else { this.lastTap = { t: now, x: p.x, y: p.y }; this.o.onTap?.(p.x, p.y, e.pointerType !== 'mouse'); }
     }
   };
 

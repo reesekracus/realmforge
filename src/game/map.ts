@@ -95,7 +95,7 @@ export function generateHumanMap(seed = 7, size = MAP_SIZE): GameMap {
   place(c, c - 4, 'keep');
   ([[-1, 0, 'cottage'], [1, 0, 'market'], [-1, -1, 'cottage'], [1, -1, 'cottage'], [-1, 2, 'smithy'],
     [1, 2, 'cottage'], [-2, 0, 'cottage'], [2, 0, 'cottage'], [-1, -3, 'cottage'], [1, -3, 'cottage'],
-    [2, 2, 'watch'], [-7, 1, 'farm'], [7, -7, 'farm']] as [number, number, BuildingType][])
+    [2, 2, 'watch'], [-7, 1, 'farm'], [7, -7, 'farm'], [-9, -6, 'farm']] as [number, number, BuildingType][])
     .forEach(([dx, dy, type]) => place(c + dx, c + dy, type));
   // A water mill on the first open bank west of the crossroads.
   for (let x = c - 4; x > 2; x--) {

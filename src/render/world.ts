@@ -1,8 +1,8 @@
-import { Application, Assets, Container, Culler, Rectangle, Sprite, Texture } from 'pixi.js';
+import { Application, Assets, Container, Culler, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
 import { GameMap, BuildingType } from '../game/map';
-import { CHUNK, GS, GroundTextures, paintChunk } from './ground';
-import { TH, TW, isoX, isoY } from './iso';
-import { Camera } from './camera';
+import { CHUNK, GS, GroundTextures, chunkRect, paintChunk } from './ground';
+import { TH, TW, isoX, isoY, tileFromWorld } from './iso';
+import { Camera, ToolHooks } from './camera';
 
 const ART = 'art/';
 
@@ -17,18 +17,40 @@ export interface WorldOptions {
   race: string;
   viewport: () => { left: number; top: number; width: number; height: number };
   onProgress?: (done: number, total: number) => void;
+  onTap?: (sx: number, sy: number, touch: boolean) => void;
+  tool?: ToolHooks;
 }
+
+export interface PathMark { x: number; y: number; ok: boolean }
 
 /** The painted isometric map: ground chunks, trees and buildings, drawn with WebGL. */
 export class WorldView {
   app = new Application();
   world = new Container();
   private ground = new Container();
+  private marks = new Graphics();
   private objects = new Container({ sortableChildren: true });
+  /** The building being placed always draws on top, so it is never lost behind the town. */
+  private ghostLayer = new Container();
   camera!: Camera;
   private dirty = true;
+  private ready = false;
+  private tex!: GroundTextures;
+  private bt: Partial<Record<BuildingType, Texture>> = {};
+  private trees: Texture[] = [];
+  private shadow!: Texture;
+  private treeSprites = new Map<number, Sprite[]>();
+  private buildingSprites: Sprite[] = [];
+  private chunks = new Map<string, Sprite>();
+  private repaintQueue = new Set<string>();
+  private painting = false;
+  private ghost: Sprite[] = [];
+  /** Called after every frame drawn, so DOM overlays (the cost tag) can follow the map. */
+  onFrame?: () => void;
 
   constructor(private o: WorldOptions) {}
+
+  get map() { return this.o.map; }
 
   async init() {
     const { host } = this.o;
@@ -46,12 +68,12 @@ export class WorldView {
     cv.id = 'map';
     cv.setAttribute('aria-label', 'City map. Drag to move, pinch or scroll to zoom.');
     host.appendChild(cv);
-    this.world.addChild(this.ground, this.objects);
+    this.world.addChild(this.ground, this.objects, this.marks, this.ghostLayer);
     this.app.stage.addChild(this.world);
 
     this.camera = new Camera({
       el: cv, mapSize: this.o.map.size, minZoom: 0.45, maxZoom: 2.6, viewport: this.o.viewport,
-      onChange: () => (this.dirty = true),
+      onChange: () => (this.dirty = true), onTap: this.o.onTap, tool: this.o.tool,
     });
 
     // Render only when something changed: keeps phones cool and saves battery.
@@ -61,16 +83,25 @@ export class WorldView {
     const loop = (now: number) => {
       const dt = now - last; last = now;
       this.camera.update(dt);
-      if (this.dirty) { this.apply(); this.app.render(); this.dirty = false; }
+      if (this.dirty) { this.apply(); this.app.render(); this.dirty = false; this.onFrame?.(); }
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
     new ResizeObserver(() => { this.app.resize(); this.dirty = true; }).observe(host);
 
-    this.build().catch((e) => console.error(e));
+    await this.build();
   }
 
   invalidate() { this.dirty = true; }
+
+  /** The tile under a point on the screen (may be off the map). */
+  tileAtScreen(sx: number, sy: number) {
+    const w = this.camera.toWorld(sx, sy);
+    return tileFromWorld(w.x, w.y);
+  }
+
+  /** Screen position of a tile's centre. */
+  tileToScreen(x: number, y: number) { return this.camera.toScreen(isoX(x, y), isoY(x, y)); }
 
   private apply() {
     const s = this.camera.s;
@@ -81,43 +112,24 @@ export class WorldView {
   }
 
   private async build() {
-    const { map, race } = this.o;
+    const { race } = this.o;
+    const map = this.map;
     const img = (src: string) => new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = ART + src; });
     const [ground, water, road, field] = await Promise.all(['ground', 'water', 'road', 'field'].map((t) => img(`${race}_t_${t}.jpg`)));
-    const tex: GroundTextures = { ground, water, road, field };
+    this.tex = { ground, water, road, field };
 
-    const types = [...new Set(map.buildings.map((b) => b.type))];
-    const bt = Object.fromEntries(await Promise.all(types.map(async (t) => [t, await Assets.load<Texture>(`${ART}${race}_b_${t}.webp`)])));
-    const trees = await Promise.all(['tree', 'tree2'].map((t) => Assets.load<Texture>(`${ART}${race}_${t}.webp`)));
-    const shadow = Texture.from(shadowCanvas());
+    // Buildings already standing load first; the rest follow in the background for placing.
+    const standing = [...new Set(map.buildings.map((b) => b.type))];
+    const loadB = async (t: BuildingType) => { this.bt[t] = await Assets.load<Texture>(`${ART}${race}_b_${t}.webp`); };
+    await Promise.all(standing.map(loadB));
+    this.trees = await Promise.all(['tree', 'tree2'].map((t) => Assets.load<Texture>(`${ART}${race}_${t}.webp`)));
+    this.shadow = Texture.from(shadowCanvas());
+    const rest = (Object.keys(WIDTH) as BuildingType[]).filter((t) => !this.bt[t]);
+    Promise.all(rest.map(loadB)).then(() => (this.dirty = true)).catch((e) => console.error(e));
 
-    // Trees: two per forest tile, sized by the tile's random value.
-    for (let y = 0; y < map.size; y++) for (let x = 0; x < map.size; x++) {
-      const t = map.tiles[y * map.size + x];
-      if (t.g !== 'forest') continue;
-      const cx = isoX(x, y), cy = isoY(x, y);
-      // Jitter positions and thin the forest edge so woods read as natural, not tiled.
-      const r1 = (t.v * 13.7) % 1, r2 = (t.v * 29.3) % 1, r3 = (t.v * 51.1) % 1;
-      const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => map.tiles[(y + dy) * map.size + x + dx]?.g !== 'forest' || x + dx < 0 || x + dx >= map.size).length;
-      this.addTree(trees, shadow, cx - 8 + (r1 - 0.5) * 14, cy - 2 + (r2 - 0.5) * 6, 1, t.v, x + y);
-      if (edge < 2 || r3 > 0.5) this.addTree(trees, shadow, cx + 9 + (r2 - 0.5) * 12, cy + 5 + (r1 - 0.5) * 6, 0.9, (t.v * 7) % 1, x + y + 0.05);
-    }
-    // A few lone trees in the meadows.
-    for (let y = 0; y < map.size; y++) for (let x = 0; x < map.size; x++) {
-      const t = map.tiles[y * map.size + x];
-      if (t.g !== 'grass' || t.b >= 0 || t.v > 0.035) continue;
-      this.addTree(trees, shadow, isoX(x, y) + (t.v * 300 - 5), isoY(x, y), 0.95, (t.v * 97) % 1, x + y);
-    }
-    // Buildings.
-    for (const b of map.buildings) {
-      const tx = bt[b.type] as Texture;
-      const w = TW * WIDTH[b.type], h = (w * tx.height) / tx.width;
-      const cx = isoX(b.x, b.y), cy = isoY(b.x, b.y);
-      const sh = new Sprite({ texture: shadow, anchor: 0.5, x: cx + w * 0.06, y: cy + TH * 0.12, width: w * 0.92, height: w * 0.4, alpha: 0.75, cullable: true });
-      const sp = new Sprite({ texture: tx, anchor: { x: 0.5, y: 1 }, x: cx, y: cy + (TH / 2) * 1.05, width: w, height: h, cullable: true });
-      sh.zIndex = (b.x + b.y) * 10 + 0.5; sp.zIndex = (b.x + b.y) * 10 + 1;
-      this.objects.addChild(sh, sp);
-    }
+    for (let i = 0; i < map.tiles.length; i++) this.syncTrees(i);
+    this.syncBuildings();
+    this.ready = true;
     this.dirty = true;
 
     // Ground chunks, centre first, one per frame so the page stays responsive while painting.
@@ -128,23 +140,154 @@ export class WorldView {
     let done = 0;
     for (const [cx, cy] of order) {
       await nextFrame();
-      const ch = paintChunk(map, tex, cx, cy);
-      const sp = new Sprite({ texture: Texture.from(ch.canvas), x: ch.worldX, y: ch.worldY, scale: 1 / GS, cullable: true });
-      this.ground.addChild(sp);
+      this.paint(cx, cy);
       this.o.onProgress?.(++done, order.length);
-      this.dirty = true;
     }
   }
 
-  private addTree(trees: Texture[], shadow: Texture, cx: number, cy: number, scale: number, v: number, depth: number) {
-    const tx = trees[v > 0.5 ? 0 : 1];
+  private paint(cx: number, cy: number) {
+    const ch = paintChunk(this.map, this.tex, cx, cy);
+    const key = `${cx},${cy}`, old = this.chunks.get(key);
+    const sp = new Sprite({ texture: Texture.from(ch.canvas), x: ch.worldX, y: ch.worldY, scale: 1 / GS, cullable: true });
+    this.ground.addChild(sp);
+    this.chunks.set(key, sp);
+    if (old) { old.destroy({ texture: true, textureSource: true }); }
+    this.dirty = true;
+  }
+
+  /**
+   * Brings the map up to date after tiles changed: trees, buildings and the painted ground
+   * around them. Ground chunks repaint one per frame; the old picture stays until the new one is ready.
+   */
+  refresh(changed: number[]) {
+    if (!this.ready) return;
+    const map = this.map;
+    for (const i of changed) this.syncTrees(i);
+    this.syncBuildings();
+    const n = Math.ceil(map.size / CHUNK), reach = TW * 2;
+    for (let cy = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++) {
+      const r = chunkRect(cx, cy);
+      const hit = changed.some((i) => {
+        const x = i % map.size, y = Math.floor(i / map.size), wx = isoX(x, y), wy = isoY(x, y);
+        return wx > r.left - reach && wx < r.right + reach && wy > r.top - reach && wy < r.bottom + reach;
+      });
+      if (hit) this.repaintQueue.add(`${cx},${cy}`);
+    }
+    this.dirty = true;
+    void this.drainRepaints();
+  }
+
+  private async drainRepaints() {
+    if (this.painting) return;
+    this.painting = true;
+    while (this.repaintQueue.size) {
+      await nextFrame();
+      const key = this.repaintQueue.values().next().value!;
+      this.repaintQueue.delete(key);
+      const [cx, cy] = key.split(',').map(Number);
+      this.paint(cx, cy);
+    }
+    this.painting = false;
+  }
+
+  /** Puts the right trees on one tile: two per forest tile, and a few lone trees in the meadows. */
+  private syncTrees(i: number) {
+    const map = this.map, x = i % map.size, y = Math.floor(i / map.size), t = map.tiles[i];
+    for (const s of this.treeSprites.get(i) ?? []) s.destroy();
+    this.treeSprites.delete(i);
+    const out: Sprite[] = [];
+    const cx = isoX(x, y), cy = isoY(x, y);
+    if (t.g === 'forest') {
+      // Jitter positions and thin the forest edge so woods read as natural, not tiled.
+      const r1 = (t.v * 13.7) % 1, r2 = (t.v * 29.3) % 1, r3 = (t.v * 51.1) % 1;
+      const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => x + dx < 0 || x + dx >= map.size || map.tiles[(y + dy) * map.size + x + dx]?.g !== 'forest').length;
+      out.push(...this.tree(cx - 8 + (r1 - 0.5) * 14, cy - 2 + (r2 - 0.5) * 6, 1, t.v, x + y));
+      if (edge < 2 || r3 > 0.5) out.push(...this.tree(cx + 9 + (r2 - 0.5) * 12, cy + 5 + (r1 - 0.5) * 6, 0.9, (t.v * 7) % 1, x + y + 0.05));
+    } else if (t.g === 'grass' && t.b < 0 && t.v <= 0.035) {
+      out.push(...this.tree(cx + (t.v * 300 - 5), cy, 0.95, (t.v * 97) % 1, x + y));
+    }
+    if (out.length) this.treeSprites.set(i, out);
+  }
+
+  private syncBuildings() {
+    for (const s of this.buildingSprites) s.destroy();
+    this.buildingSprites = [];
+    for (const b of this.map.buildings) {
+      const tx = this.bt[b.type];
+      if (!tx) continue;
+      const [sh, sp] = this.buildingSprite(b.type, tx, b.x, b.y);
+      this.buildingSprites.push(sh, sp);
+    }
+    this.dirty = true;
+  }
+
+  private buildingSprite(type: BuildingType, tx: Texture, x: number, y: number): [Sprite, Sprite] {
+    const w = TW * WIDTH[type], h = (w * tx.height) / tx.width;
+    const cx = isoX(x, y), cy = isoY(x, y);
+    const sh = new Sprite({ texture: this.shadow, anchor: 0.5, x: cx + w * 0.06, y: cy + TH * 0.12, width: w * 0.92, height: w * 0.4, alpha: 0.75, cullable: true });
+    const sp = new Sprite({ texture: tx, anchor: { x: 0.5, y: 1 }, x: cx, y: cy + (TH / 2) * 1.05, width: w, height: h, cullable: true });
+    sh.zIndex = (x + y) * 10 + 0.5; sp.zIndex = (x + y) * 10 + 1;
+    this.objects.addChild(sh, sp);
+    return [sh, sp];
+  }
+
+  private tree(cx: number, cy: number, scale: number, v: number, depth: number) {
+    const tx = this.trees[v > 0.5 ? 0 : 1];
     const w = (34 + v * 16) * scale, h = (w * tx.height) / tx.width;
-    const sh = new Sprite({ texture: shadow, anchor: 0.5, x: cx + 5 * scale, y: cy, width: w * 0.76, height: w * 0.28, alpha: 0.55, cullable: true });
+    const sh = new Sprite({ texture: this.shadow, anchor: 0.5, x: cx + 5 * scale, y: cy, width: w * 0.76, height: w * 0.28, alpha: 0.55, cullable: true });
     const sp = new Sprite({ texture: tx, anchor: { x: 0.5, y: 1 }, x: cx, y: cy + w * 0.06, width: w, height: h, cullable: true });
     sh.zIndex = depth * 10 + 0.4; sp.zIndex = depth * 10 + 0.45;
     this.objects.addChild(sh, sp);
+    return [sh, sp];
+  }
+
+  /* ---------- placement marks ---------- */
+
+  /** Clears the ghost building and every highlighted tile. */
+  clearMarks() {
+    this.marks.clear();
+    for (const s of this.ghost) s.destroy();
+    this.ghost = [];
+    this.dirty = true;
+  }
+
+  /** A see-through building where it would go, on a green or red tile. */
+  showGhost(type: BuildingType, x: number, y: number, ok: boolean) {
+    this.clearMarks();
+    this.diamond(x, y, ok ? GOOD : BAD, 0.45, 1.12);
+    const tx = this.bt[type];
+    if (tx) {
+      this.ghost = this.buildingSprite(type, tx, x, y);
+      this.ghostLayer.addChild(...this.ghost);
+      this.ghost[0].alpha = 0.4;
+      this.ghost[1].alpha = ok ? 0.78 : 0.55;
+      this.ghost[1].tint = ok ? 0xe2ffd6 : 0xffa090;
+    }
+    this.dirty = true;
+  }
+
+  /** Highlights each tile of a road being laid. */
+  showPath(tiles: PathMark[]) {
+    this.clearMarks();
+    for (const t of tiles) this.diamond(t.x, t.y, t.ok ? GOOD : BAD, t.ok ? 0.55 : 0.45, 0.92);
+    this.dirty = true;
+  }
+
+  /** A gold outline around the tile the player tapped. */
+  select(x: number, y: number) {
+    this.clearMarks();
+    const a = TW / 2, b = TH / 2, cx = isoX(x, y), cy = isoY(x, y);
+    this.marks.poly([cx, cy - b, cx + a, cy, cx, cy + b, cx - a, cy]).stroke({ width: 2.5, color: 0xf1cf7a, alpha: 0.95 });
+    this.dirty = true;
+  }
+
+  private diamond(x: number, y: number, color: number, alpha: number, k: number) {
+    const a = (TW / 2) * k, b = (TH / 2) * k, cx = isoX(x, y), cy = isoY(x, y);
+    this.marks.poly([cx, cy - b, cx + a, cy, cx, cy + b, cx - a, cy]).fill({ color, alpha }).stroke({ width: 2, color: 0xfff6dc, alpha: 0.9 });
   }
 }
+
+const GOOD = 0xa8f07c, BAD = 0xf0604a;
 
 /** A soft oval shadow, reused for every tree and building. */
 function shadowCanvas() {
