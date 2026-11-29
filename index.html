@@ -58,6 +58,14 @@
       </div>
       <div class="costtag" id="costtag" hidden><svg class="i"><use href="#i-coin"/></svg><span id="ctT"></span></div>
       <div class="toast" id="toast" hidden role="status"><span id="toastT"></span><button id="toastBtn" hidden>Undo</button></div>
+      <div id="marks" aria-hidden="true"></div>
+      <div class="scrim" id="cardS" hidden><div class="card dark" role="dialog" aria-labelledby="cardT" aria-modal="true">
+        <div class="ic"><svg class="i l"><use href="#i-alert"/></svg></div>
+        <h3 id="cardT"></h3><p id="cardP"></p>
+        <ul id="cardL"></ul>
+        <p class="hint" id="cardH">You can soften threats or turn them off in Settings.</p>
+        <div class="btnrow"><button class="btn sec" id="cardOk">Got it</button><button class="btn pri" id="cardGo">Show me</button></div>
+      </div></div>
       <div id="loading" role="status"><span>Painting the valley…</span><i><b id="loadBar"></b></i></div>
 
       <nav class="dock" id="dock">

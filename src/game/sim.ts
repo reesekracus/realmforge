@@ -1,6 +1,7 @@
 import { BUILD } from './catalog';
 import { coverage, farmYield } from './reach';
 import { GameState, MonthReport, season } from './state';
+import { hardWinter, newThreats } from './threats';
 
 /**
  * The monthly simulation. A few plain rules that push on each other:
@@ -23,11 +24,14 @@ const CHILDHOOD = 96, AGEING = 1 / 240;
 export function migrate(s: GameState) {
   if (typeof s.kids !== 'number') s.kids = Math.round(s.people * 0.3);
   if (typeof s.elders !== 'number') s.elders = Math.round(s.people * 0.1);
+  s.threats ??= newThreats();
 }
 
 export function stepMonth(s: GameState): MonthReport {
   migrate(s);
-  const m = s.map, bs = m.buildings, n = m.size;
+  const m = s.map, bs = m.buildings.filter((b) => !b.ruin), n = m.size;
+  const ruins = m.buildings.length - bs.length;
+  const hard = hardWinter(s);
   const count = (t: string) => bs.filter((b) => b.type === t).length;
   const homes = bs.reduce((k, b) => k + (BUILD[b.type].homes ?? 0), 0);
   const jobs = bs.reduce((k, b) => k + (BUILD[b.type].jobs ?? 0), 0);
@@ -64,7 +68,7 @@ export function stepMonth(s: GameState): MonthReport {
   const upkeep = bs.reduce((k, b) => k + (BUILD[b.type].upkeep ?? 0), 0);
   const roadTiles = m.tiles.reduce((k, t) => k + (t.g === 'road' ? 1 : 0), 0);
   const roads = Math.round(roadTiles / 25);
-  const firewood = sn === 3 ? Math.ceil(homesList.length / 8) : 0;
+  const firewood = sn === 3 ? Math.ceil(homesList.length / 8) * (hard ? 3 : 1) : 0;
   const net = tithe + fees - upkeep - roads - firewood;
   s.gold += net;
 
@@ -84,7 +88,8 @@ export function stepMonth(s: GameState): MonthReport {
   const idle = Math.max(0, workers - jobs);
   if (workers > 8 && idle / workers > 0.25) mood.push(['Not enough work', -Math.round((idle / workers) * 16)]);
   if (s.people > homes) mood.push(['Families without homes', -10]);
-  if (sn === 3) mood.push(['Winter cold', -3]);
+  if (sn === 3) mood.push(hard ? ['A hard winter', -9] : ['Winter cold', -3]);
+  if (ruins) mood.push([`Burned ruins (${ruins})`, -Math.min(8, ruins * 2)]);
   if (sn === 2 && fed >= 1) mood.push(['Harvest festival', 4]);
   const target = Math.max(5, Math.min(100, mood.reduce((k, [, v]) => k + v, 0)));
   s.mood = Math.round(s.mood + (target - s.mood) * 0.5);
@@ -100,7 +105,8 @@ export function stepMonth(s: GameState): MonthReport {
   const hunger = (1 - fed) * 0.05;
   const dK = Math.min(s.kids, roundish(s.kids * (0.0015 + hunger), 4));
   const dA = Math.min(adults, roundish(adults * (0.001 + hunger), 5));
-  const dE = Math.min(s.elders, roundish(s.elders * ((sn === 3 ? 0.035 : 0.02) + hunger), 6));
+  const dE = Math.min(s.elders, roundish(s.elders * ((sn === 3 ? (hard ? 0.07 : 0.035) : 0.02) + hunger), 6));
+  const cold = hard ? Math.min(dE, Math.round(s.elders * 0.035)) : 0;
   const deaths = dK + dA + dE;
   const leaving = Math.min(s.people - deaths, (s.mood < 35 ? Math.round(s.people * 0.03) : 0) + Math.max(0, Math.round((s.people - homes) * 0.3)));
   // Whole families leave: split those leaving across the ages.
@@ -123,7 +129,7 @@ export function stepMonth(s: GameState): MonthReport {
     homes, workers, jobs, staffing,
     food: { grown, eaten, fed, farms, soil, millBonus, toolBonus, season: sn },
     gold: { tithe, fees, upkeep, roads, firewood, net },
-    people: { births, settlers, deaths, leaving, grownUp, kids: s.kids, adults: a2, elders: s.elders, families: Math.max(1, Math.round(s.people / 4.5)) },
+    people: { births, settlers, deaths, leaving, grownUp, kids: s.kids, adults: a2, elders: s.elders, families: Math.max(1, Math.round(s.people / 4.5)), cold },
     reach, mood, demand,
   };
   s.report = report;

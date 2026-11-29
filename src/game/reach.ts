@@ -13,7 +13,7 @@ export const REACH: Partial<Record<BuildingType, number>> = { market: 7, watch: 
 export function coverage(m: GameMap, ...types: BuildingType[]): Uint8Array {
   const out = new Uint8Array(m.size * m.size);
   for (const b of m.buildings) {
-    if (!types.includes(b.type)) continue;
+    if (b.ruin || !types.includes(b.type)) continue;
     const r = REACH[b.type] ?? 0, r2 = r * r + 0.5;
     for (let y = Math.max(0, b.y - r); y <= Math.min(m.size - 1, b.y + r); y++)
       for (let x = Math.max(0, b.x - r); x <= Math.min(m.size - 1, b.x + r); x++)

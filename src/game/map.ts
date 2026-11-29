@@ -19,6 +19,8 @@ export interface Building {
   type: BuildingType;
   x: number;
   y: number;
+  /** Burned by fire or raiders: stands as a ruin, doing nothing, until rebuilt or cleared. */
+  ruin?: boolean;
 }
 
 export interface GameMap {

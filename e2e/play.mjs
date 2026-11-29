@@ -121,6 +121,32 @@ for (const [name, opts] of [
   await page.screenshot({ path: `${out}/${name}_overlay.png` });
   if (!(await page.isVisible('#ovl'))) await page.click('#ovlBtn');
   await page.click('[data-ovl=trade]');
+  // A threat: warned with a danger card, strikes the next month, then a report.
+  await page.evaluate(() => window.realmforge.threaten('bandits', 8));
+  await page.waitForTimeout(300);
+  check(await page.isVisible('#cardS'), `${name}: a new danger shows its card`);
+  await page.screenshot({ path: `${out}/${name}_danger.png` });
+  await page.click('#cardOk');
+  check(!(await page.isVisible('#cardS')) && (await page.$$('#marks .marker')).length > 0, `${name}: the omen is marked on the map`);
+  await page.evaluate(() => { const r = window.realmforge; r.month(); r.setProgress(0.55); });
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${out}/${name}_raid.png` });
+  await page.evaluate(() => window.realmforge.month());
+  await page.waitForTimeout(400);
+  check((await page.textContent('#infoT')).includes('over'), `${name}: a report follows the raid (${await page.textContent('#infoB .verdict')})`);
+  await page.screenshot({ path: `${out}/${name}_report.png` });
+  await page.click('#infoClose');
+  // Peaceful calls off raids on their way.
+  await page.evaluate(() => window.realmforge.threaten('wolves', 4));
+  if (await page.isVisible('#cardS')) await page.click('#cardOk');
+  await page.click('#setBtn'); await page.click('[data-lv=peaceful]');
+  check(await page.evaluate(() => !window.realmforge.state.threats.list.some((t) => t.stage === 'omen' && t.kind === 'wolves')), `${name}: Peaceful calls off raids on their way`);
+  await page.click('[data-lv=standard]'); await page.click('#infoClose');
+  // Townsfolk walk the roads.
+  await page.keyboard.press('Space'); await page.waitForTimeout(3000);
+  const walking = await page.evaluate(() => window.realmforge.world.walkers.out);
+  await page.keyboard.press('Space');
+  check(walking > 0, `${name}: townsfolk are out walking (${walking})`);
   // Saved and restored on reload.
   const before = await st(page);
   await page.reload(); await page.waitForSelector('#loading.done', { timeout: 60000 });

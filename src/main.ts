@@ -12,8 +12,10 @@ import { REACH, coverage, fertility, inReach } from './game/reach';
 import { storyFor } from './game/stories';
 import {
   Change, GameState, MonthReport, SEASONS, Tool, UndoStep, costAt, demolish, newGame, placeBuilding, placeRoad,
-  refund, roadPath, season, undoLast, whyNot, year,
+  rebuild, rebuildCost, refund, roadPath, season, undoLast, whyNot, year,
 } from './game/state';
+import { DANGER, LEVELS, RAIDS, Threat, ThreatEvent, ThreatKind, ThreatLevel, defenceAt, reportOf, sideOf, stepThreats } from './game/threats';
+import { RAID } from './render/walkers';
 import { PathMark, WorldView } from './render/world';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -125,7 +127,12 @@ $('#crier').onclick = () => {
     openStat('gold');
     return;
   }
-  if (crierAt && world) { world.camera.centerOn(crierAt.x, crierAt.y); world.select(crierAt.x, crierAt.y); openStat({ ...crierAt }); return; }
+  if (crierReport != null && threats().list.some((t) => t.id === crierReport && t.result)) { openReport(crierReport); return; }
+  if (crierAt && world) {
+    world.camera.centerOn(crierAt.x, crierAt.y); world.select(crierAt.x, crierAt.y);
+    if ((tileAt(s.map, crierAt.x, crierAt.y)?.b ?? -1) >= 0) openStat({ ...crierAt });
+    return;
+  }
   world?.camera.centerOn(crossroads, crossroads - 1);
 };
 
@@ -285,6 +292,7 @@ function changed(ch: Change, msg: string | null) {
   if (undo.length > 60) undo.shift();
   if (msg) toast(msg, { label: 'Undo', run: doUndo });
   fc = forecast(); hud(); save(); drawOverlay();
+  world?.setTown(s.people, season(s));
   if (isBrowser() || !$('#build').hidden) renderCards();
   if (sheet) renderSheet();
 }
@@ -310,6 +318,8 @@ function onTap(sx: number, sy: number, touch: boolean) {
     return;
   }
   if (tool) return;
+  const folk = world.walkerAt(sx, sy);
+  if (folk) { world.select(folk.x, folk.y); openBuilding(folk.x, folk.y); return; }
   const t = tileAt(s.map, x, y);
   if (t && t.b >= 0) { world.select(x, y); openBuilding(x, y); }
   else if (t && t.g === 'road') { world.select(x, y); openRoad(x, y); }
@@ -325,6 +335,7 @@ function frame(now: number) {
   if (running && !s.paused && !document.hidden) {
     acc += dt * s.speed;
     if (acc >= MONTH_MS) { acc -= MONTH_MS; month(); }
+    raidNews(acc / MONTH_MS);
   }
   requestAnimationFrame(frame);
 }
@@ -351,6 +362,8 @@ function month() {
     if (b) announce(`A child was born to ${storyFor(s, b).title.replace(/^The /, 'the ')}.`, '', { x: b.x, y: b.y });
   } else if (r.people.settlers >= 3 && s.month % 3 === 2) announce(`${r.people.settlers} settlers arrived on the road and found homes.`);
   if (sn1 !== sn0) world?.setSeason(sn1);
+  onThreats(stepThreats(s));
+  world?.setTown(s.people, sn1);
   hud();
   if (sheet) renderSheet();
   if (isBrowser() || !$('#build').hidden) renderCards();
@@ -384,7 +397,7 @@ function hud() {
 }
 
 /* ---------- sheets: stat breakdowns, buildings, settings ---------- */
-type SheetKind = 'gold' | 'people' | 'food' | 'mood' | 'need' | 'settings' | 'council' | { x: number; y: number };
+type SheetKind = 'gold' | 'people' | 'food' | 'mood' | 'need' | 'settings' | 'council' | { x: number; y: number } | { report: number };
 let sheet: SheetKind | null = null;
 function openStat(k: SheetKind) { if (!isBrowser()) openBuild(false); if (tool) setTool(null); sheet = k; renderSheet(); }
 function closeInfo() { sheet = null; $('#info').hidden = true; }
@@ -394,6 +407,7 @@ $('#needBtn').onclick = () => openStat('need');
 $('#bannerBtn').onclick = () => openStat('people');
 $('#setBtn').onclick = () => openStat('settings');
 function openBuilding(x: number, y: number) { openStat({ x, y }); }
+function openReport(id: number) { openStat({ report: id }); }
 function openRoad(x: number, y: number) { openStat({ x, y }); }
 
 const row = (label: string, v: string, cls = '') => `<div class="row${cls === 'tot' ? ' tot' : ''}"><span>${label}</span><b class="${cls === 'tot' ? '' : cls}">${v}</b></div>`;
@@ -469,12 +483,30 @@ function renderSheet() {
     title = 'Settings';
     body = `<div><div class="slab"><span>Speed</span><b>${s.paused ? 'Paused' : s.speed + '×'}</b></div>
       <div class="seg" style="margin-top:8px">${[0, 1, 2, 3].map((v) => `<button data-sp="${v}" aria-pressed="${v === 0 ? s.paused : !s.paused && s.speed === v}">${v ? v + '×' : 'Pause'}</button>`).join('')}</div></div>
+      <div><div class="slab"><span>Threats</span><b>${LEVELS[threats().level].name}</b></div>
+      <div class="seg" style="margin-top:8px">${(Object.keys(LEVELS) as ThreatLevel[]).map((k) => `<button data-lv="${k}" aria-pressed="${threats().level === k}">${LEVELS[k].name}</button>`).join('')}</div>
+      <p class="hint" style="margin:8px 0 0">${threats().level === 'peaceful' ? 'Peaceful turns off raids and wolves. Fires, floods and hard winters still happen, gently.' : threats().level === 'gentle' ? 'Gentle: threats come half as often and bands are smaller.' : threats().level === 'harsh' ? 'Harsh: threats come more often and bands are bigger.' : 'Every threat is warned before it arrives. Peaceful turns raids off.'}</p></div>
       <p class="hint" style="margin:0">${CITY} saves on this device by itself. Saving across phone and browser with your name and code arrives in a later build.</p>
       <div class="btnrow"><button class="btn sec" id="guideBtn">Show the guide again</button><button class="btn sec" id="resetBtn">Start a new realm</button></div>`;
+  } else if ('report' in sheet) {
+    const id = sheet.report, th = threats().list.find((t) => t.id === id);
+    if (!th?.result) return closeInfo();
+    const rp = reportOf(th), bad = th.result.outcome !== 'driven' && th.kind !== 'winter';
+    title = rp.title;
+    body = `<div class="verdict${bad ? ' bad' : ''}">${rp.head}</div>
+      <div class="rows">${rp.rows.map(([l, v]) => row(l, v, v !== '0' && v !== '0 gold' ? 'dn' : '')).join('')}</div>
+      <div><div class="slab"><span>What helped</span></div><ul class="helped">${rp.helped.map((h) => `<li>${h}</li>`).join('')}</ul></div>
+      <div class="adv"><i>${ico('shield')}</i><div><b>The Captain of the Watch</b><p>${rp.advice}</p></div></div>
+      <div class="btnrow">${th.result.burned.some(([x, y]) => s.map.buildings.some((b) => b.x === x && b.y === y && b.ruin)) ? '<button class="btn pri" id="rebuildAll">Rebuild</button>' : ''}<button class="btn sec" id="showIt">Show it</button></div>`;
   } else {
     const { x, y } = sheet, t = tileAt(s.map, x, y);
     if (!t) return closeInfo();
-    if (t.b >= 0) {
+    if (t.b >= 0 && s.map.buildings[t.b].ruin) {
+      const b = s.map.buildings[t.b], d = BUILD[b.type], st = storyFor(s, b), cost = rebuildCost(b.type);
+      title = d.homes && st.title !== d.name ? `Ruins of ${st.title.replace(/^The /, 'the ')}’s home` : `Ruins of the ${d.name.toLowerCase()}`;
+      body = `<div class="story"><img class="ruinimg" src="art/${RACE}_ruin.webp" alt=""><div><p class="fam" style="margin:0 0 4px">Burned, and standing empty.</p><p class="hint" style="margin:0">A ruin houses no one and does no work. Rebuilding costs half the price of new.</p></div></div>
+        <div class="btnrow"><button class="btn pri" id="rebuildBtn"${s.gold < cost ? ' disabled' : ''}>Rebuild · ${cost} gold</button><button class="btn sec" id="demoBtn">Clear ruins</button></div>`;
+    } else if (t.b >= 0) {
       const b = s.map.buildings[t.b], d = BUILD[b.type], st = storyFor(s, b);
       title = st.title;
       body = `<div class="story"><img src="${art(b.type)}" alt=""><div>${st.people ? `<p class="fam" style="margin:0 0 4px">${st.people}</p>` : ''}<p class="hint" style="margin:0">${st.people && st.title !== d.name ? d.name + '. ' : ''}${d.does}</p></div></div>
@@ -502,8 +534,28 @@ function renderSheet() {
     $('#titheV').textContent = `${s.tithe}%`; $('#goldRows').innerHTML = goldRows(fc); hud(); save();
   };
   $$('[data-sp]').forEach((b) => (b.onclick = () => setSpeed(Number(b.dataset.sp) as 0 | 1 | 2 | 3)));
+  $$('[data-lv]').forEach((b) => (b.onclick = () => setLevel(b.dataset.lv as ThreatLevel)));
+  const rb = document.getElementById('rebuildBtn');
+  if (rb && typeof sheet === 'object' && 'x' in sheet) {
+    const { x, y } = sheet;
+    rb.onclick = () => { const ch = rebuild(s, x, y, undo); if (ch) changed(ch, `${ch.label} rebuilt`); else toast('Not enough gold'); };
+  }
+  const ra = document.getElementById('rebuildAll');
+  if (ra && typeof sheet === 'object' && 'report' in sheet) {
+    const th = threats().list.find((t) => sheet && typeof sheet === 'object' && 'report' in sheet && t.id === sheet.report);
+    ra.onclick = () => {
+      const done: number[] = [];
+      for (const [x, y] of th?.result?.burned ?? []) { const ch = rebuild(s, x, y, undo); if (ch) done.push(...ch.tiles); }
+      if (done.length) changed({ tiles: done, label: 'Rebuilt' }, `${done.length} rebuilt`); else toast('Not enough gold to rebuild');
+    };
+  }
+  const si = document.getElementById('showIt');
+  if (si && typeof sheet === 'object' && 'report' in sheet) {
+    const th = threats().list.find((t) => sheet && typeof sheet === 'object' && 'report' in sheet && t.id === sheet.report);
+    si.onclick = () => { if (!th) return; closeInfo(); world?.camera.centerOn(th.x, th.y); world?.select(th.x, th.y); };
+  }
   const demo = document.getElementById('demoBtn');
-  if (demo && typeof sheet === 'object') {
+  if (demo && typeof sheet === 'object' && 'x' in sheet) {
     const { x, y } = sheet;
     demo.onclick = () => { const ch = demolish(s, x, y, undo); if (ch) { closeInfo(); changed(ch, `${ch.label} removed`); } };
   }
@@ -555,8 +607,9 @@ function council(r: MonthReport): [string, string, string][] {
   out.push(['food', 'The Reeve', ratio < 1
     ? `Over a year our farms feed about ${pct(ratio)} of the town. We need ${more} more farmstead${more > 1 ? 's' : ''}, on good soil by the river.`
     : `Our farms grow enough for the whole year, with ${pct(ratio - 1)} to spare.${season(s) === 2 && s.stores < s.people * 3 ? ' But the granary is thin for winter.' : ''}`]);
-  const watch = s.map.buildings.filter((b) => b.type === 'watch').length;
-  out.push(['shield', 'The Captain of the Watch', !watch
+  const watch = s.map.buildings.filter((b) => b.type === 'watch' && !b.ruin).length;
+  const coming = threats().list.find((t) => t.stage === 'omen' && RAIDS.includes(t.kind));
+  out.push(['shield', 'The Captain of the Watch', coming ? captainOn(coming) : !watch
     ? (isLocked('watch') ? `All is quiet. When ${CITY} becomes a village, raise a Watch house among the homes.` : 'There is no Watch. Raise a Watch house among the homes.')
     : r.reach.safety < 0.75 ? `Only ${pct(r.reach.safety)} of homes are within reach of the Watch. Raise another on the far side of town.`
     : 'The streets are safe and the gates are kept.']);
@@ -567,6 +620,113 @@ function council(r: MonthReport): [string, string, string][] {
   const worst = rows[0], best = rows[rows.length - 1];
   out.push(['mood', 'The Elder', worst && worst[1] < 0 ? `Folk grumble most about this: ${worst[0].toLowerCase()}.` : `The people are content. What cheers them most: ${(best ? best[0] : 'life in the realm').toLowerCase()}.`]);
   return out;
+}
+
+/* ---------- threats: omens, danger cards, raids and reports ---------- */
+const threats = () => (s.threats ??= { level: 'standard', list: [], seen: [], nextId: 1, last: {} });
+const ICON: Record<ThreatKind, string> = { fire: 'flame', flood: 'drop', winter: 'snow', wolves: 'fear', bandits: 'swords', raiders: 'swords' };
+const where = (t: Threat) => t.from ?? { x: t.x, y: t.y };
+
+function captainOn(t: Threat) {
+  const d = defenceAt(s, t.x, t.y), need = t.size * 0.35, side = t.from ? sideOf(s.map, t.from.x, t.from.y) : 'far';
+  const target = s.map.buildings.find((b) => b.x === t.x && b.y === t.y);
+  const what = target ? BUILD[target.type].name.toLowerCase() : 'homes';
+  if (d.strength >= need) return `${t.size} ${t.kind} are coming from the ${side}. We have ${d.watch * 3 + d.towers * 6} fighters near the ${what}. That should be enough.`;
+  const more = Math.ceil((need - d.strength) / 3);
+  return `${t.size} ${t.kind} are coming from the ${side}, and only ${d.watch * 3 + d.towers * 6} of ours stand near the ${what}. Raise ${more} more Watch house${more > 1 ? 's' : ''} within reach of it.`;
+}
+
+let crierReport: number | null = null;
+function onThreats(ev: ThreatEvent[]) {
+  // Omens first, then what is over, then what strikes: the most urgent ends up on the crier.
+  const order = { omen: 0, over: 1, strike: 2 };
+  ev.sort((a, b) => order[a.type] - order[b.type]);
+  for (const e of ev) {
+    const t = e.threat;
+    if (e.type === 'over') {
+      for (const [x, y] of t.result?.burned ?? []) world?.refresh([y * s.map.size + x]);
+      announce(e.text, t.result?.outcome === 'driven' ? '' : 'danger', { x: t.x, y: t.y });
+      crierReport = t.id;
+      if (!sheet && !tool && !cardOpen) openReport(t.id);
+    } else {
+      announce(e.text, e.type === 'strike' ? 'danger' : 'omen', where(t));
+      crierReport = null;
+      if (e.first) dangerCard(t);
+    }
+  }
+  if (ev.some((e) => e.type === 'over')) { fc = forecast(); save(); }
+  world?.setThreats(threats().list);
+  marks();
+}
+
+/** The crier follows a raid as it happens. */
+const told = new Set<string>();
+function raidNews(p: number) {
+  for (const t of threats().list) {
+    if (t.stage !== 'strike' || !t.result) continue;
+    const say = (k: string, text: string, kind: '' | 'danger' = 'danger') => { const key = `${t.id}:${k}`; if (!told.has(key)) { told.add(key); announce(text, kind, { x: t.x, y: t.y }); } };
+    const r = t.result, side = t.from ? sideOf(s.map, t.from.x, t.from.y) : '';
+    if (RAIDS.includes(t.kind)) {
+      if (p > RAID.arrive && r.defenders) {
+        const falls = r.outcome === 'driven' ? 0.45 : r.outcome === 'held' ? 0.25 : 0.1;
+        say('fight', `The Watch is fighting! ${Math.max(1, Math.round(t.size * (1 - falls * Math.min(1, (p - RAID.arrive) / 0.2))))} ${t.kind} still standing.`);
+      } else if (p > RAID.arrive) say('fight', `The ${t.kind} are in the streets and no one stands against them!`);
+      if (p > RAID.fight) say('end', r.outcome === 'driven' ? `The ${t.kind} are running ${side}!` : `The ${t.kind} broke through and are plundering the homes!`, r.outcome === 'driven' ? '' : 'danger');
+    } else if (t.kind === 'fire' && p > 0.45) say('end', r.outcome === 'driven' ? 'The bucket line is winning. The fire is nearly out.' : 'The fire is spreading from roof to roof!', r.outcome === 'driven' ? '' : 'danger');
+  }
+}
+
+let cardOpen = false, cardWasPaused = false;
+function dangerCard(t: Threat) {
+  const d = DANGER[t.kind];
+  $('#cardT').textContent = `A new danger: ${d.name}`;
+  $('#cardP').textContent = news[news.length - 1]?.text ?? '';
+  $('#cardL').innerHTML = `<li><b>What:</b> ${d.what}</li><li><b>When:</b> ${d.when}</li><li><b>What helps:</b> ${d.helps}</li>`;
+  $('#cardS .ic').innerHTML = ico(ICON[t.kind], 'i l');
+  $('#cardS').hidden = false;
+  if (!cardOpen) { cardWasPaused = s.paused; setSpeed(0); }
+  cardOpen = true;
+  const close = () => { $('#cardS').hidden = true; cardOpen = false; if (!cardWasPaused) setSpeed(s.speed); };
+  $('#cardOk').onclick = close;
+  $('#cardGo').onclick = () => { close(); const w = where(t); world?.camera.centerOn(w.x, w.y); };
+  ($('#cardGo') as HTMLButtonElement).focus();
+}
+
+function setLevel(k: ThreatLevel) {
+  const ts = threats();
+  ts.level = k;
+  // Peaceful calls off any raid still on its way.
+  if (!LEVELS[k].raids) ts.list = ts.list.filter((t) => !(RAIDS.includes(t.kind) && t.stage === 'omen'));
+  world?.setThreats(ts.list); marks(); save(); renderSheet();
+}
+
+/** Markers over what is coming, and a darker edge to the map while danger is near. */
+let markEls: { el: HTMLElement; x: number; y: number }[] = [];
+function marks() {
+  const host = $('#marks');
+  host.innerHTML = '';
+  markEls = [];
+  const live = threats().list.filter((t) => t.stage !== 'done' && t.kind !== 'winter');
+  for (const t of live) {
+    const w = t.stage === 'omen' ? where(t) : { x: t.x, y: t.y };
+    const el = document.createElement('div');
+    el.className = `marker ${t.stage === 'omen' ? 'omen pulse' : 'red pulse'}`;
+    const label = t.stage === 'omen' ? (RAIDS.includes(t.kind) ? `${t.size} ${t.kind}` : DANGER[t.kind].name) : t.kind === 'flood' ? 'flood' : t.kind === 'fire' ? 'fire!' : t.kind;
+    el.innerHTML = `<i>${ico(ICON[t.kind])}</i><em></em><b>${label}</b>`;
+    host.appendChild(el);
+    markEls.push({ el, ...w });
+  }
+  const raid = live.find((t) => RAIDS.includes(t.kind) || t.kind === 'fire');
+  $('#vignette').classList.toggle('danger', !!raid);
+  $('#vignette').classList.toggle('strike', !!raid && raid.stage === 'strike');
+  placeMarks();
+}
+function placeMarks() {
+  if (!world) return;
+  for (const m of markEls) {
+    const p = world.tileToScreen(m.x, m.y);
+    m.el.style.left = `${p.x}px`; m.el.style.top = `${p.y - 30 * world.camera.s.z}px`;
+  }
 }
 
 /* ---------- overlays ---------- */
@@ -609,7 +769,7 @@ function drawOverlay(placing?: { type: BuildingType; x: number; y: number }) {
       const fresh = !!placing && !cov[i] && inReach(placing.type, placing.x, placing.y, x, y);
       if (cov[i] || fresh) cells.push({ i, color: o.color, alpha: fresh ? 0.5 : 0.34 });
     }
-    for (const b of s.map.buildings) if (BUILD[b.type].homes && !cov[b.y * n + b.x] && !(placing && inReach(placing.type, placing.x, placing.y, b.x, b.y))) cells.push({ i: b.y * n + b.x, color: 0xd0604a, alpha: 0.55 });
+    for (const b of s.map.buildings) if (BUILD[b.type].homes && !b.ruin && !cov[b.y * n + b.x] && !(placing && inReach(placing.type, placing.x, placing.y, b.x, b.y))) cells.push({ i: b.y * n + b.x, color: 0xd0604a, alpha: 0.55 });
     lg.innerHTML = `<span class="sw" style="background:${o.css}"></span>${o.label} <span class="sw" style="background:#D0604A"></span>${o.none}`;
   }
   world.showOverlay(cells);
@@ -640,7 +800,8 @@ world = new WorldView({
     }
   },
 });
-world.onFrame = placeTag;
+world.onFrame = () => { placeTag(); placeMarks(); };
+world.clock = () => ({ pace: s.paused ? 0 : s.speed, progress: acc / MONTH_MS });
 world.setSeason(season(s));
 world.init().then(() => {
   const cv = world!.app.canvas;
@@ -648,6 +809,9 @@ world.init().then(() => {
   cv.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && tool && !drag && !pending) { world!.clearMarks(); setTag(null); } });
   world!.camera.s.z = isBrowser() ? 1.1 : 0.85;
   world!.camera.centerOn(crossroads, crossroads - 1);
+  world!.setTown(s.people, season(s));
+  world!.setThreats(threats().list);
+  marks();
 }).catch((err) => {
   console.error(err);
   $('#loading').innerHTML = '<span>Realmforge needs WebGL. Try another browser.</span>';
@@ -657,4 +821,18 @@ crier(loaded.resumed ? `Welcome back to ${CITY}.` : `Welcome to ${CITY}. Drag to
 // For automated tests and screenshots.
 (window as unknown as { realmforge: unknown }).realmforge = {
   get world() { return world; }, state: s, undo, month, setTool, build, whyNot: (t: Tool, x: number, y: number) => whyNot(s, t, x, y),
+  /** Brings a threat on now (for tests): warned this month, strikes next month. */
+  threaten(kind: ThreatKind, size = 12) {
+    const ts = threats(), m = s.map;
+    const target = m.buildings.find((b) => (kind === 'bandits' || kind === 'raiders' ? b.type === 'market' : kind === 'wolves' ? b.type === 'farm' : b.type === 'cottage') && !b.ruin)!;
+    const edge = m.tiles.findIndex((t, i) => t.g === 'road' && i % m.size >= m.size - 2);
+    const from = kind === 'wolves' ? { x: target.x + 4, y: target.y - 3 } : { x: edge % m.size, y: (edge / m.size) | 0 };
+    const t: Threat = { id: ts.nextId++, kind, omen: s.month, strike: s.month + 1, span: kind === 'winter' ? 3 : 1, x: target.x, y: target.y, from, size, stage: 'omen' };
+    ts.list.push(t);
+    const first = !ts.seen.includes(kind); if (first) ts.seen.push(kind);
+    onThreats([{ type: 'omen', threat: t, text: `Omen: ${kind}`, first }]);
+    return t.id;
+  },
+  /** Jumps to a point in the current month, 0 to 1 (for tests and screenshots). */
+  setProgress(p: number) { acc = p * MONTH_MS; },
 };

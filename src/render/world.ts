@@ -3,7 +3,9 @@ import { GameMap, BuildingType } from '../game/map';
 import { CHUNK, GS, GroundTextures, chunkRect, paintChunk } from './ground';
 import { TH, TW, isoX, isoY, tileFromWorld } from './iso';
 import { Camera, ToolHooks } from './camera';
-import { Life } from './life';
+import { Fire, Life } from './life';
+import { FOLK, FolkKind, RAID, Walkers } from './walkers';
+import type { Threat } from '../game/threats';
 import { seasonTrees } from './seasonart';
 
 const ART = 'art/';
@@ -45,6 +47,13 @@ export class WorldView {
   private millHollow?: Texture;
   private overlay = new Graphics();
   life!: Life;
+  walkers?: Walkers;
+  private ruinTex?: Texture;
+  private flood = new Graphics();
+  private threats: Threat[] = [];
+  private fireKey = '';
+  /** Game speed (0 when paused) and how far through the month we are: walkers and raids follow it. */
+  clock: () => { pace: number; progress: number } = () => ({ pace: 1, progress: 0 });
   private shadow!: Texture;
   private treeSprites = new Map<number, Sprite[]>();
   private buildingSprites: Sprite[] = [];
@@ -76,7 +85,7 @@ export class WorldView {
     cv.setAttribute('aria-label', 'City map. Drag to move, pinch or scroll to zoom.');
     host.appendChild(cv);
     this.life = new Life(this.objects);
-    this.world.addChild(this.ground, this.overlay, this.objects, this.life.air, this.marks, this.ghostLayer);
+    this.world.addChild(this.ground, this.flood, this.overlay, this.objects, this.life.air, this.marks, this.ghostLayer);
     this.app.stage.addChild(this.world, this.life.sky);
 
     this.camera = new Camera({
@@ -91,10 +100,12 @@ export class WorldView {
     const loop = (now: number) => {
       const dt = now - last; last = now;
       this.camera.update(dt);
-      if (this.ready && this.life.active && now - lastLife >= this.life.frameMs) {
-        const z = this.camera.s.z, sc = this.app.screen;
-        this.life.update((now - lastLife) / 1000, new Rectangle(this.camera.s.x / z, this.camera.s.y / z, sc.width / z, sc.height / z), sc.width, sc.height);
-        lastLife = now; this.dirty = true;
+      if (this.ready && now - lastLife >= this.life.frameMs) {
+        const z = this.camera.s.z, sc = this.app.screen, sec = (now - lastLife) / 1000, c = this.clock();
+        this.threatFx(c.progress);
+        if (this.life.active) this.life.update(sec, new Rectangle(this.camera.s.x / z, this.camera.s.y / z, sc.width / z, sc.height / z), sc.width, sc.height);
+        if (this.walkers) this.walkers.update(Math.min(sec, 0.1), this.life.active ? c.pace : 0, c.progress, now);
+        lastLife = now; if (this.life.active || this.threats.length) this.dirty = true;
       }
       if (this.dirty) { this.apply(); this.app.render(); this.dirty = false; this.onFrame?.(); }
       requestAnimationFrame(loop);
@@ -140,6 +151,13 @@ export class WorldView {
     if (map.buildings.some((b) => b.type === 'mill')) this.millHollow = await Assets.load<Texture>(`${ART}${race}_b_mill_hollow.webp`);
     else Assets.load<Texture>(`${ART}${race}_b_mill_hollow.webp`).then((t) => (this.millHollow = t)).catch(() => {});
     this.shadow = Texture.from(shadowCanvas());
+    const [folk, wolves, band, camp, ruin] = await Promise.all([
+      Promise.all(FOLK.map((k) => Assets.load<Texture>(`${ART}folk_${k}.webp`))),
+      Promise.all(['A', 'B', 'C'].map((k) => Assets.load<Texture>(`${ART}wolf_${k}.webp`))),
+      Assets.load<Texture>(`${ART}${race}_raiders.webp`), Assets.load<Texture>(`${ART}${race}_camp.webp`), Assets.load<Texture>(`${ART}${race}_ruin.webp`),
+    ]);
+    this.ruinTex = ruin;
+    this.walkers = new Walkers(this.objects, { folk: Object.fromEntries(FOLK.map((k, i) => [k, folk[i]])) as Record<FolkKind, Texture>, wolves, band, camp, shadow: this.shadow });
     const rest = (Object.keys(WIDTH) as BuildingType[]).filter((t) => !this.bt[t]);
     Promise.all(rest.map(loadB)).then(() => (this.dirty = true)).catch((e) => console.error(e));
 
@@ -276,15 +294,69 @@ export class WorldView {
     this.buildingSprites = [];
     const life: { type: BuildingType; sprite: Sprite }[] = [];
     for (const b of this.map.buildings) {
-      const tx = b.type === 'mill' && this.millHollow ? this.millHollow : this.bt[b.type];
+      const tx = b.ruin ? this.ruinTex : b.type === 'mill' && this.millHollow ? this.millHollow : this.bt[b.type];
       if (!tx) continue;
-      const [sh, sp] = this.buildingSprite(b.type, tx, b.x, b.y);
+      const [sh, sp] = this.buildingSprite(b.ruin ? 'cottage' : b.type, tx, b.x, b.y);
       if (this.season === 3) sp.tint = 0xe4ebf3;
       this.buildingSprites.push(sh, sp);
-      if (b.type !== 'mill' || this.millHollow) life.push({ type: b.type, sprite: sp });
+      if (!b.ruin && (b.type !== 'mill' || this.millHollow)) life.push({ type: b.type, sprite: sp });
     }
     this.life.setBuildings(life);
+    this.fireKey = '';
     this.dirty = true;
+  }
+
+  /** The threats the town faces now: camps, raids, fires and floods drawn on the map. */
+  setThreats(list: Threat[]) {
+    this.threats = list.filter((t) => t.stage !== 'done');
+    this.walkers?.setThreats(this.threats);
+    this.fireKey = '';
+    this.dirty = true;
+  }
+
+  /** The townsfolk follow the town: how many live here and the season. */
+  setTown(people: number, season: number) { this.walkers?.setTown(this.map, people, season); }
+
+  /** Who is walking under a point on the screen: the building they live in. */
+  walkerAt(sx: number, sy: number) {
+    const w = this.camera.toWorld(sx, sy);
+    return this.walkers?.hit(w.x, w.y, 16 / Math.min(1, this.camera.s.z)) ?? null;
+  }
+
+  /** Fires and floods, timed to the month a threat strikes in. */
+  private threatFx(p: number) {
+    const fires: Fire[] = [];
+    const at = (x: number, y: number, kind: Fire['kind'], w = TW): Fire => ({ x: isoX(x, y), y: isoY(x, y) + TH / 2, w, h: w * 0.9, z: (x + y) * 10 + 1, kind });
+    for (const b of this.map.buildings) if (b.ruin) fires.push(at(b.x, b.y, 'smoulder'));
+    let wet: { tiles: number[]; a: number } | null = null;
+    for (const t of this.threats) {
+      const r = t.result;
+      if ((t.kind === 'bandits' || t.kind === 'raiders') && t.from && this.walkers) { const c = this.walkers.campSpot(t.from); if (t.stage === 'omen' || p < RAID.arrive) fires.push(at(c[0], c[1], 'camp', 20)); }
+      if (t.stage !== 'strike' || !r) continue;
+      if (t.kind === 'fire') {
+        const lit = r.outcome === 'driven' ? p < 0.5 : true;
+        if (lit && p > 0.02) fires.push(at(t.x, t.y, 'blaze'));
+        if (r.outcome !== 'driven' && p > 0.35) for (const [x, y] of r.burned) if (x !== t.x || y !== t.y) fires.push(at(x, y, 'blaze'));
+      } else if ((t.kind === 'bandits' || t.kind === 'raiders') && r.burned.length && p > RAID.fight - 0.1) {
+        for (const [x, y] of r.burned) fires.push(at(x, y, 'blaze'));
+      } else if (t.kind === 'flood' && r.tiles) {
+        wet = { tiles: r.tiles, a: Math.min(1, p / 0.15, (1 - p) / 0.2) };
+      }
+      if (t.kind === 'winter') this.life.setWinter(this.season === 3, this.app.screen.width, this.app.screen.height, true);
+    }
+    const key = fires.map((f) => `${f.kind}${f.x},${f.y}`).join('|');
+    if (key !== this.fireKey) { this.fireKey = key; this.life.setFires(fires); this.dirty = true; }
+    // The flood: water spreading over the low banks.
+    const g = this.flood;
+    g.clear();
+    if (wet && wet.a > 0) {
+      const n = this.map.size, a = TW / 2, b = TH / 2, sh = Math.sin(performance.now() / 600) * 0.04;
+      for (const i of wet.tiles) {
+        const x = i % n, y = (i / n) | 0, cx = isoX(x, y), cy = isoY(x, y);
+        g.poly([cx, cy - b, cx + a, cy, cx, cy + b, cx - a, cy]).fill({ color: 0x5f8ea8, alpha: (0.55 + sh) * wet.a });
+      }
+      this.dirty = true;
+    }
   }
 
   private buildingSprite(type: BuildingType, tx: Texture, x: number, y: number): [Sprite, Sprite] {

@@ -1,5 +1,6 @@
 import { BUILD, CLEAR_COST, tierOf, tierRank } from './catalog';
 import { Building, BuildingType, GameMap, Tile, generateHumanMap, tileAt } from './map';
+import { ThreatState, newThreats } from './threats';
 
 export type Tool = BuildingType | 'road';
 
@@ -26,6 +27,8 @@ export interface GameState {
   report: MonthReport | null;
   /** What the town crier has announced, newest last. */
   log?: News[];
+  /** Fire, flood, hard winters, wolves and raids: warned, then struck, then reported. */
+  threats?: ThreatState;
 }
 
 export interface News { m: number; text: string; x?: number; y?: number; kind?: '' | 'danger' | 'omen' }
@@ -34,7 +37,7 @@ export interface MonthReport {
   homes: number; workers: number; jobs: number; staffing: number;
   food: { grown: number; eaten: number; fed: number; farms: number; soil: number; millBonus: number; toolBonus: number; season: number };
   gold: { tithe: number; fees: number; upkeep: number; roads: number; firewood: number; net: number };
-  people: { births: number; settlers: number; deaths: number; leaving: number; grownUp: number; kids: number; adults: number; elders: number; families: number };
+  people: { births: number; settlers: number; deaths: number; leaving: number; grownUp: number; kids: number; adults: number; elders: number; families: number; cold?: number };
   /** Share of homes within reach of a market, the Watch, and a chapel or shrine. */
   reach: { trade: number; safety: number; faith: number };
   mood: [string, number][];
@@ -43,7 +46,7 @@ export interface MonthReport {
 
 export function newGame(seed = 7): GameState {
   const map = generateHumanMap(seed);
-  return { version: 1, map, gold: 1000, people: 40, kids: 12, elders: 4, stores: 260, mood: 70, tithe: 10, month: 0, speed: 1, paused: false, guide: 0, report: null };
+  return { version: 1, map, gold: 1000, people: 40, kids: 12, elders: 4, stores: 260, mood: 70, tithe: 10, month: 0, speed: 1, paused: false, guide: 0, report: null, threats: newThreats() };
 }
 
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;
@@ -160,11 +163,12 @@ export function demolish(s: GameState, x: number, y: number, undo: UndoStep[]): 
   if (t.b >= 0) {
     const b = m.buildings[t.b];
     if (b.type === 'keep') return null;
-    undo.push(snapshot(s, [i], `Demolish ${BUILD[b.type].name}`, -refund(b.type)));
+    const back = b.ruin ? 0 : refund(b.type);
+    undo.push(snapshot(s, [i], b.ruin ? 'Clear ruins' : `Demolish ${BUILD[b.type].name}`, -back));
     m.buildings.splice(t.b, 1);
     reindex(m);
-    s.gold += refund(b.type);
-    return { tiles: [i], label: BUILD[b.type].name };
+    s.gold += back;
+    return { tiles: [i], label: b.ruin ? 'Ruins' : BUILD[b.type].name };
   }
   if (t.g === 'road') {
     undo.push(snapshot(s, [i], 'Remove road', -refund('road')));
@@ -173,6 +177,22 @@ export function demolish(s: GameState, x: number, y: number, undo: UndoStep[]): 
     return { tiles: [i], label: 'Road' };
   }
   return null;
+}
+
+/** Gold to rebuild a burned building: half what it cost new. */
+export const rebuildCost = (type: BuildingType) => Math.ceil(BUILD[type].cost / 2);
+
+/** Rebuilds a ruin where it stands. */
+export function rebuild(s: GameState, x: number, y: number, undo: UndoStep[]): Change | null {
+  const t = tileAt(s.map, x, y);
+  if (!t || t.b < 0) return null;
+  const b = s.map.buildings[t.b];
+  if (!b.ruin || s.gold < rebuildCost(b.type)) return null;
+  const cost = rebuildCost(b.type);
+  undo.push(snapshot(s, [y * s.map.size + x], `Rebuild ${BUILD[b.type].name}`, cost));
+  s.gold -= cost;
+  b.ruin = false;
+  return { tiles: [y * s.map.size + x], label: BUILD[b.type].name };
 }
 
 export function undoLast(s: GameState, undo: UndoStep[]): Change | null {
@@ -185,4 +205,4 @@ export function undoLast(s: GameState, undo: UndoStep[]): Change | null {
   return { tiles: u.tiles.map(([i]) => i), label: u.label };
 }
 
-export const countOf = (s: GameState, type: BuildingType) => s.map.buildings.reduce((n, b) => n + (b.type === type ? 1 : 0), 0);
+export const countOf = (s: GameState, type: BuildingType) => s.map.buildings.reduce((n, b) => n + (b.type === type && !b.ruin ? 1 : 0), 0);

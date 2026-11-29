@@ -9,6 +9,9 @@ import { BuildingType } from '../game/map';
 
 export interface LifeBuilding { type: BuildingType; sprite: Sprite }
 
+/** Something burning: a house on fire, a camp fire, or a ruin still smouldering. x, y is its foot; w, h its size. */
+export interface Fire { x: number; y: number; w: number; h: number; z: number; kind: 'blaze' | 'camp' | 'smoulder' }
+
 /** Where things happen on each building's painting, as a fraction of its width and height from the top left. */
 const CHIMNEY: Partial<Record<BuildingType, [number, number, 'light' | 'dark']>> = {
   cottage: [0.28, 0.03, 'light'], farm: [0.39, 0.12, 'light'], smithy: [0.54, 0.03, 'dark'], keep: [0.27, 0.36, 'light'],
@@ -34,6 +37,8 @@ export class Life {
   private wheels: { spin: Sprite; holder: Container }[] = [];
   private flags: { g: Graphics; x: number; y: number; k: number; c1: number; c2: number; ph: number }[] = [];
   private glows: { sp: Sprite; ph: number }[] = [];
+  private fires: { flames: { sp: Sprite; ph: number; s: number }[]; glow?: Sprite; f: Fire }[] = [];
+  private fireEmitters: Emitter[] = [];
   private trees: Sprite[] = [];
   private parts: Particle[] = [];
   private pool: Sprite[] = [];
@@ -42,12 +47,13 @@ export class Life {
   private t = 0;
   private winter = false;
   private lite: boolean;
-  private tex: { puff: Texture; dot: Texture; star: Texture; wheel: Texture };
+  private tex: { puff: Texture; dot: Texture; star: Texture; wheel: Texture; flame: Texture };
+  private heavy = false;
 
   constructor(private objects: Container) {
     this.active = !matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.lite = (navigator.hardwareConcurrency || 8) <= 4;
-    this.tex = { puff: Texture.from(puffCanvas()), dot: Texture.from(dotCanvas()), star: Texture.from(starCanvas()), wheel: Texture.from(wheelCanvas()) };
+    this.tex = { puff: Texture.from(puffCanvas()), dot: Texture.from(dotCanvas()), star: Texture.from(starCanvas()), wheel: Texture.from(wheelCanvas()), flame: Texture.from(flameCanvas()) };
     this.air.eventMode = 'none'; this.sky.eventMode = 'none';
   }
 
@@ -57,12 +63,14 @@ export class Life {
   setWater(points: [number, number][]) { this.water = points; }
   setTrees(trees: Sprite[]) { this.trees = trees; }
 
-  setWinter(on: boolean, screenW: number, screenH: number) {
-    this.winter = on;
+  /** Snow in winter; a hard winter snows twice as thick. */
+  setWinter(on: boolean, screenW: number, screenH: number, heavy = false) {
+    if (on === this.winter && heavy === this.heavy && this.flakes.length) return;
+    this.winter = on; this.heavy = heavy;
     for (const f of this.flakes) f.sp.destroy();
     this.flakes = [];
     if (!on || !this.active) return;
-    const n = this.lite ? 50 : 110;
+    const n = (this.lite ? 50 : 110) * (heavy ? 2 : 1);
     for (let i = 0; i < n; i++) {
       const sp = new Sprite({ texture: this.tex.dot, anchor: 0.5, x: Math.random() * screenW, y: Math.random() * screenH, alpha: 0.55 + Math.random() * 0.4 });
       sp.scale.set(0.18 + Math.random() * 0.3);
@@ -120,6 +128,35 @@ export class Life {
     this.drawFlags();
   }
 
+  /** Fires on the map: burning homes, camp fires and smouldering ruins. */
+  setFires(list: Fire[]) {
+    for (const f of this.fires) { for (const fl of f.flames) fl.sp.destroy(); f.glow?.destroy(); }
+    this.fires = []; this.fireEmitters = [];
+    for (const f of list) {
+      const flames: { sp: Sprite; ph: number; s: number }[] = [];
+      const n = f.kind === 'blaze' ? 7 : f.kind === 'camp' ? 2 : 0;
+      for (let i = 0; i < n; i++) {
+        const u = f.kind === 'blaze' ? (i / (n - 1) - 0.5) * 0.55 : (i - 0.5) * 0.2;
+        const y = f.kind === 'blaze' ? f.y - f.h * (0.3 + Math.abs(Math.sin(i * 2.1)) * 0.3) : f.y;
+        const sc = (f.kind === 'blaze' ? (f.w / 64) * 0.4 : 0.3) * (0.8 + ((i * 0.37) % 0.4));
+        const sp = new Sprite({ texture: this.tex.flame, anchor: { x: 0.5, y: 1 }, x: f.x + u * f.w, y, tint: i % 2 ? 0xffb03a : 0xff6a1a, blendMode: 'add' });
+        sp.scale.set(sc); sp.zIndex = f.z + 0.02;
+        this.objects.addChild(sp);
+        flames.push({ sp, ph: Math.random() * 9, s: sc });
+      }
+      let glow: Sprite | undefined;
+      if (f.kind !== 'smoulder') {
+        glow = new Sprite({ texture: this.tex.dot, anchor: 0.5, x: f.x, y: f.y - f.h * 0.3, tint: 0xff7a2a, blendMode: 'add', alpha: 0.5 });
+        glow.scale.set((f.kind === 'blaze' ? f.w * 0.9 : 22) / 32); glow.zIndex = f.z + 0.015;
+        this.objects.addChild(glow);
+      }
+      this.fires.push({ flames, glow, f });
+      const top = f.kind === 'blaze' ? f.y - f.h * 0.7 : f.y - 4;
+      this.fireEmitters.push({ x: f.x, y: top, kind: 'smoke', dark: true, acc: Math.random(), rate: f.kind === 'blaze' ? 7 : f.kind === 'camp' ? 1.8 : 0.9 });
+      if (f.kind === 'blaze') this.fireEmitters.push({ x: f.x, y: f.y - f.h * 0.4, kind: 'spark', acc: 0, rate: 10 });
+    }
+  }
+
   /** Advances everything by dt seconds. `view` is the visible world rectangle. */
   update(dt: number, view: Rectangle, screenW: number, screenH: number) {
     if (!this.active) return;
@@ -137,15 +174,20 @@ export class Life {
       sp.skew.x = Math.sin(t * 1.4 + sp.x * 0.05 + sp.y * 0.03) * 0.022 * wind;
     }
     this.drawFlags();
+    for (const f of this.fires) {
+      for (const fl of f.flames) { fl.sp.scale.set(fl.s * (0.85 + 0.2 * Math.sin(t * 13 + fl.ph)), fl.s * (0.8 + 0.35 * Math.abs(Math.sin(t * 9 + fl.ph * 2)))); fl.sp.alpha = 0.75 + 0.25 * Math.sin(t * 17 + fl.ph); }
+      if (f.glow) f.glow.alpha = 0.4 + 0.15 * Math.sin(t * 11 + f.f.x);
+    }
 
     // Emit.
     const k = (this.lite ? 0.5 : 1) * (this.winter ? 1.4 : 1);
-    for (const e of this.emitters) {
+    for (const e of [...this.emitters, ...this.fireEmitters]) {
       if (!near(e.x, e.y)) continue;
       e.acc += dt * e.rate * (e.kind === 'smoke' ? k : 1);
       while (e.acc >= 1) {
         e.acc -= 1;
         if (e.kind === 'smoke' && e.rate === 3) this.spawn('glint', e.x + (Math.random() - 0.5) * 10, e.y, 0, -6, 0.5, 0.14, 0.3, 0.7); // mill spray
+        else if (e.kind === 'smoke' && e.rate >= 7) this.spawn('smoke', e.x + (Math.random() - 0.5) * 14, e.y, 4 + wind * 4, -16 - Math.random() * 8, 3.4 + Math.random(), 0.2, 0.8 + Math.random() * 0.3, 0.8, 0x3a3532);
         else if (e.kind === 'smoke') this.spawn('smoke', e.x + (Math.random() - 0.5) * 2, e.y, 3 + wind * 3, -9 - Math.random() * 4, 4.2 + Math.random(), 0.12, 0.5 + Math.random() * 0.14, e.dark ? 0.95 : 0.9, e.dark ? 0x5e5953 : 0xcfcac2);
         else this.spawn('spark', e.x + (Math.random() - 0.5) * 4, e.y, (Math.random() - 0.5) * 16, -22 - Math.random() * 18, 0.5 + Math.random() * 0.5, 0.16, 0.06, 1);
       }
@@ -236,6 +278,18 @@ function starCanvas() {
     l.addColorStop(0, 'rgba(255,255,255,0)'); l.addColorStop(0.5, 'rgba(255,255,255,.8)'); l.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = l; g.fillRect(32 - w, 32 - h / 2, w * 2, h);
   }
+  return c;
+}
+
+/** A tongue of flame: bright at the root, tapering to a point. */
+function flameCanvas() {
+  const c = document.createElement('canvas'); c.width = 32; c.height = 64;
+  const g = c.getContext('2d')!;
+  g.beginPath();
+  g.moveTo(16, 0); g.bezierCurveTo(22, 20, 31, 34, 29, 48); g.bezierCurveTo(27, 60, 5, 60, 3, 48); g.bezierCurveTo(1, 34, 10, 20, 16, 0);
+  const gr = g.createLinearGradient(0, 64, 0, 0);
+  gr.addColorStop(0, 'rgba(255,255,230,1)'); gr.addColorStop(0.35, 'rgba(255,230,160,.9)'); gr.addColorStop(1, 'rgba(255,200,120,0)');
+  g.fillStyle = gr; g.fill();
   return c;
 }
 
