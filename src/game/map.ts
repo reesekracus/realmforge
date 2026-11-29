@@ -95,8 +95,19 @@ export function generateHumanMap(seed = 7, size = MAP_SIZE): GameMap {
   place(c, c - 4, 'keep');
   ([[-1, 0, 'cottage'], [1, 0, 'market'], [-1, -1, 'cottage'], [1, -1, 'cottage'], [-1, 2, 'smithy'],
     [1, 2, 'cottage'], [-2, 0, 'cottage'], [2, 0, 'cottage'], [-1, -3, 'cottage'], [1, -3, 'cottage'],
-    [2, 2, 'watch'], [-7, 1, 'farm'], [7, -7, 'farm'], [-9, -6, 'farm']] as [number, number, BuildingType][])
+    [2, 2, 'watch'], [-8, 2, 'farm'], [7, -7, 'farm'], [-1, 6, 'farm']] as [number, number, BuildingType][])
     .forEach(([dx, dy, type]) => place(c + dx, c + dy, type));
+  // Every farmstead has its fields: open land around it that does not touch a road.
+  const isRoad = (x: number, y: number) => { const t = at(x, y); return !!t && (t.g === 'road' || t.g === 'bridge'); };
+  for (const b of m.buildings.filter((b) => b.type === 'farm')) {
+    let have = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].filter(([dx, dy]) => at(b.x + dx, b.y + dy)?.g === 'field').length;
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      const x = b.x + dx, y = b.y + dy, t = at(x, y);
+      if (have >= 3 || !t || t.b >= 0 || (t.g !== 'grass' && t.g !== 'forest')) continue;
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ex, ey]) => isRoad(x + ex, y + ey))) continue;
+      t.g = 'field'; have++;
+    }
+  }
   // A water mill on the first open bank west of the crossroads.
   for (let x = c - 4; x > 2; x--) {
     const ry = riverY(x, size) + 2;

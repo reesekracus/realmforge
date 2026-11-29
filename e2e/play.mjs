@@ -104,10 +104,23 @@ for (const [name, opts] of [
   await page.screenshot({ path: `${out}/${name}_mood.png` });
   await page.click('#infoClose');
   // Tap a building for its card.
-  const hall = await page.evaluate(() => { const r = window.realmforge, k = r.state.map.buildings.find((b) => b.type === 'market'); const box = document.querySelector('#map').getBoundingClientRect(); const p = r.world.tileToScreen(k.x, k.y); return { x: box.left + p.x, y: box.top + p.y }; });
+  const hall = await page.evaluate(() => { const r = window.realmforge, k = r.state.map.buildings.find((b) => b.type === 'cottage'); const box = document.querySelector('#map').getBoundingClientRect(); const p = r.world.tileToScreen(k.x, k.y); return { x: box.left + p.x, y: box.top + p.y }; });
   await tap(hall.x, hall.y); await page.waitForTimeout(300);
   check(await page.isVisible('#demoBtn'), `${name}: tapping a building opens its card`);
   await page.screenshot({ path: `${out}/${name}_building.png` });
+  const title = await page.textContent('#infoT');
+  check(title.includes('family'), `${name}: a cottage card tells its family's story (${title})`);
+  await page.click('#infoClose');
+  // The Council and an overlay.
+  await page.click('#councilBtn'); await page.waitForTimeout(250);
+  check((await page.$$('#infoB .adv')).length === 5, `${name}: the Council has five advisers`);
+  await page.screenshot({ path: `${out}/${name}_council.png` });
+  await page.click('#infoClose');
+  await page.click('#ovlBtn'); await page.click('[data-ovl=trade]'); await page.waitForTimeout(300);
+  check(await page.isVisible('#legend'), `${name}: the trade overlay shows its legend`);
+  await page.screenshot({ path: `${out}/${name}_overlay.png` });
+  if (!(await page.isVisible('#ovl'))) await page.click('#ovlBtn');
+  await page.click('[data-ovl=trade]');
   // Saved and restored on reload.
   const before = await st(page);
   await page.reload(); await page.waitForSelector('#loading.done', { timeout: 60000 });

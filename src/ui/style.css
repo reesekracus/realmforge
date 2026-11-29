@@ -327,3 +327,8 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;user-
 #app:not(.browser) .placebar{bottom:calc(112px + env(safe-area-inset-bottom,0px))}
 #app:not(.browser) .toast{bottom:calc(196px + env(safe-area-inset-bottom,0px))}
 #app.browser .sheet:not(#build){top:auto;bottom:104px;max-height:calc(100% - 320px)}
+.lines p{margin:0 0 6px;color:var(--parch);font-size:16px;line-height:1.4}
+.adv b{font-family:"Cinzel",serif;color:var(--goldL);font-size:15px}
+#ovlBtn .ibtn[aria-pressed=true]{background:var(--gold);color:var(--ink)}
+#app.browser .legendbox{bottom:auto;top:240px}
+#app:not(.browser) .legendbox{right:auto;max-width:calc(100% - 24px);flex-wrap:wrap}

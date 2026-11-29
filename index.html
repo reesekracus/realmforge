@@ -38,6 +38,13 @@
         <div class="cards" id="bcards"></div>
         <p class="hint kbdtip" style="padding:0 24px;margin:0">Keys: <span class="kbd">B</span> build <span class="kbd">WASD</span> move <span class="kbd">+ −</span> zoom</p>
       </div>
+      <div class="ovl" id="ovl" hidden role="menu" aria-label="Map overlays">
+        <button data-ovl="trade"><span class="sw" style="background:#E0B354"></span>Trade</button>
+        <button data-ovl="safety"><span class="sw" style="background:#5B8FD9"></span>Safety</button>
+        <button data-ovl="faith"><span class="sw" style="background:#B58AE0"></span>Faith</button>
+        <button data-ovl="soil"><span class="sw" style="background:linear-gradient(90deg,#9a6a3a,#6fcf4a)"></span>Fertile land</button>
+      </div>
+      <div class="legendbox" id="legend" hidden></div>
       <div class="sheet" id="info" hidden role="dialog" aria-labelledby="infoT">
         <div class="grab"></div>
         <div class="hd"><h3 id="infoT"></h3><button class="ibtn closeb" id="infoClose" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button></div>

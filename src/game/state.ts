@@ -8,6 +8,9 @@ export interface GameState {
   map: GameMap;
   gold: number;
   people: number;
+  /** Of the people: children (not yet working) and elders (past working). The rest are adults. */
+  kids: number;
+  elders: number;
   /** Food in the granary, in people-months. */
   stores: number;
   mood: number;
@@ -21,20 +24,26 @@ export interface GameState {
   guide: number;
   /** The last month's report, for the breakdown sheets and the demand meter. */
   report: MonthReport | null;
+  /** What the town crier has announced, newest last. */
+  log?: News[];
 }
+
+export interface News { m: number; text: string; x?: number; y?: number; kind?: '' | 'danger' | 'omen' }
 
 export interface MonthReport {
   homes: number; workers: number; jobs: number; staffing: number;
-  food: { grown: number; eaten: number; fed: number; farms: number; millBonus: number; toolBonus: number; season: number };
-  gold: { tithe: number; fees: number; upkeep: number; roads: number; net: number };
-  people: { births: number; settlers: number; deaths: number; leaving: number };
+  food: { grown: number; eaten: number; fed: number; farms: number; soil: number; millBonus: number; toolBonus: number; season: number };
+  gold: { tithe: number; fees: number; upkeep: number; roads: number; firewood: number; net: number };
+  people: { births: number; settlers: number; deaths: number; leaving: number; grownUp: number; kids: number; adults: number; elders: number; families: number };
+  /** Share of homes within reach of a market, the Watch, and a chapel or shrine. */
+  reach: { trade: number; safety: number; faith: number };
   mood: [string, number][];
   demand: { homes: number; markets: number; workshops: number };
 }
 
 export function newGame(seed = 7): GameState {
   const map = generateHumanMap(seed);
-  return { version: 1, map, gold: 1000, people: 40, stores: 260, mood: 70, tithe: 10, month: 0, speed: 1, paused: false, guide: 0, report: null };
+  return { version: 1, map, gold: 1000, people: 40, kids: 12, elders: 4, stores: 260, mood: 70, tithe: 10, month: 0, speed: 1, paused: false, guide: 0, report: null };
 }
 
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;

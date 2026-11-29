@@ -30,7 +30,8 @@ export function chunkRect(cx: number, cy: number) {
   return { left: Math.floor(left / s) * s, top: Math.floor(top / s) * s, right: Math.ceil(right / s) * s, bottom: Math.ceil(bottom / s) * s };
 }
 
-export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: number): ChunkCanvas {
+/** Paints one chunk for a season (0 spring, 1 summer, 2 autumn, 3 winter). */
+export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: number, season = 0): ChunkCanvas {
   const r = chunkRect(cx, cy);
   const W = Math.round((r.right - r.left) * GS), H = Math.round((r.bottom - r.top) * GS);
   const c = document.createElement('canvas');
@@ -109,13 +110,26 @@ export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: nu
   };
 
   const is = (...kinds: Ground[]) => (t: Tile) => kinds.includes(t.g);
+  const land = (t: Tile) => t.g !== 'water' && t.g !== 'bridge';
   layer(() => true, pattern(tex.ground, 0.62 * GS), 10, 1.04);
   layer(is('forest'), 'rgba(16,30,10,.38)', 14, 1.2);
   layer(is('field'), pattern(tex.field, 0.45 * GS), 3, 0.92);
-  layer('river', 'rgba(60,50,30,.45)', 8, 1.3);
+  // The season's colour over the land: warm summer light, autumn gold, winter snow.
+  if (season === 1) layer(land, 'rgba(225,205,90,.08)', 10, 1.04);
+  if (season === 2) {
+    layer(land, 'rgba(196,128,40,.36)', 10, 1.04);
+    layer(is('field'), 'rgba(214,160,60,.35)', 3, 0.92);
+  }
+  if (season === 3) {
+    layer(land, snowPattern(g, r.left, r.top), 8, 1.04);
+    layer(is('forest'), 'rgba(40,55,70,.16)', 14, 1.2);
+  }
+  layer('river', season === 3 ? 'rgba(70,75,80,.4)' : 'rgba(60,50,30,.45)', 8, 1.3);
   layer('river', pattern(tex.water, 0.5 * GS), 4, 1);
+  if (season === 3) layer('river', 'rgba(205,225,238,.42)', 4, 0.96);
   layer('road', 'rgba(30,20,10,.32)', 5, 0.95);
   layer('road', pattern(tex.road, 0.4 * GS), 2, 0.72);
+  if (season === 3) layer('road', 'rgba(236,240,244,.4)', 3, 0.6);
 
   // Bridge planks.
   g.fillStyle = '#8a6a45';
@@ -126,7 +140,7 @@ export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: nu
     g.restore();
   }
 
-  grade(g, W, H, 0.8, 1.04);
+  grade(g, W, H, season === 3 ? 0.62 : season === 2 ? 0.88 : 0.8, 1.04);
   return { canvas: c, worldX: r.left, worldY: r.top };
 }
 
@@ -157,4 +171,29 @@ export function riverLine(map: GameMap): [number, number][] {
   pts.unshift([a[0] - 3 * (b[0] - a[0]), a[1] - 3 * (b[1] - a[1])]);
   pts.push([z[0] + 3 * (z[0] - y1[0]), z[1] + 3 * (z[1] - y1[1])]);
   return pts.map(([x, y]) => [isoX(x, y), isoY(x, y)]);
+}
+
+let snowTile: HTMLCanvasElement | null = null;
+/** A seamless painted snow texture: white with soft blue-grey drifts, slightly see-through at the thin spots. */
+function snowPattern(g: CanvasRenderingContext2D, left: number, top: number) {
+  if (!snowTile) {
+    const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+    const q = c.getContext('2d')!;
+    q.fillStyle = 'rgba(238,242,247,.86)'; q.fillRect(0, 0, S, S);
+    let seed = 11;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    for (let i = 0; i < 90; i++) {
+      const x = rnd() * S, y = rnd() * S, rad = 10 + rnd() * 38, light = rnd() > 0.45;
+      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+        const gr = q.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rad);
+        gr.addColorStop(0, light ? 'rgba(255,255,255,.5)' : 'rgba(150,170,190,.22)');
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        q.fillStyle = gr; q.fillRect(x + ox - rad, y + oy - rad, rad * 2, rad * 2);
+      }
+    }
+    snowTile = c;
+  }
+  const p = g.createPattern(snowTile, 'repeat')!;
+  p.setTransform(new DOMMatrix().translate(-left * GS, -top * GS).scale(0.7 * GS));
+  return p;
 }

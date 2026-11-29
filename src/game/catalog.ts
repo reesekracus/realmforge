@@ -26,15 +26,15 @@ export interface BuildDef {
 export const BUILD: Record<BuildingType | 'road', BuildDef> = {
   road: { name: 'Road', cost: 5, cat: 'roads', desc: 'Joins up by itself', does: 'Connects buildings. Every building needs a road beside it.' },
   cottage: { name: 'Cottage', cost: 40, cat: 'homes', desc: 'Houses one family', homes: 6, does: 'Home for a family of up to 6.' },
-  farm: { name: 'Farmstead', cost: 60, cat: 'homes', desc: 'A family and its fields', homes: 4, jobs: 4, does: 'Grows food for 30 people a month and houses 4. Ploughs the open land around it.' },
-  market: { name: 'Market stall', cost: 75, cat: 'markets', desc: 'Trade and fees', jobs: 3, does: 'Serves 40 people. Earns fees and lifts mood.' },
+  farm: { name: 'Farmstead', cost: 60, cat: 'homes', desc: 'A family and its fields', homes: 4, jobs: 4, does: 'Houses 4 and grows food for about 30 a month. Ploughs up to 3 open tiles around it; more fields and richer soil grow more.' },
+  market: { name: 'Market stall', cost: 75, cat: 'markets', desc: 'Trade and fees', jobs: 3, does: 'Serves 40 people living within 7 tiles. Earns fees and lifts mood.' },
   smithy: { name: 'Smithy', cost: 120, cat: 'workshops', desc: 'Tools and iron', jobs: 3, upkeep: 2, does: 'Makes tools: every farm grows 10% more.' },
   mill: { name: 'Water mill', cost: 150, cat: 'workshops', desc: 'Grinds grain; needs a riverbank', jobs: 3, upkeep: 3, bank: true, does: 'Grinds grain for up to 4 farms: each grows 25% more.' },
-  watch: { name: 'Watch house', cost: 90, cat: 'defense', desc: 'The Watch keeps order', jobs: 3, upkeep: 6, does: 'Keeps 150 people safe. Lifts mood.' },
+  watch: { name: 'Watch house', cost: 90, cat: 'defense', desc: 'The Watch keeps order', tier: 'Village', jobs: 3, upkeep: 6, does: 'Keeps up to 150 people safe within 9 tiles. Lifts mood.' },
   keep: { name: 'Lord’s hall', cost: 0, cat: 'village', desc: 'The seat of the lord', homes: 8, jobs: 4, does: 'Your seat. Houses the lord’s household and collects the tithe.' },
-  chapel: { name: 'Chapel', cost: 200, cat: 'village', desc: 'Faith and calm', tier: 'Town', jobs: 2, upkeep: 4, does: 'Lifts mood across the town.' },
+  chapel: { name: 'Chapel', cost: 200, cat: 'village', desc: 'Faith and calm', tier: 'Town', jobs: 2, upkeep: 4, does: 'Lifts the mood of homes within 11 tiles.' },
   tower: { name: 'Wall tower', cost: 160, cat: 'defense', desc: 'Archers guard the walls', tier: 'City', jobs: 4, upkeep: 8, does: 'Defends the walls. Arrives with threats.' },
-  shrine: { name: 'Shrine-stone', cost: 180, cat: 'aether', desc: 'Draws aether from the ley', tier: 'Town', upkeep: 3, does: 'Draws aether from the ley and calms the people.' },
+  shrine: { name: 'Shrine-stone', cost: 180, cat: 'aether', desc: 'Draws aether from the ley', tier: 'Town', upkeep: 3, does: 'Draws aether from the ley and calms homes within 7 tiles.' },
 };
 
 export const BUILDABLE = (Object.keys(BUILD) as (BuildingType | 'road')[]).filter((k) => k !== 'keep');

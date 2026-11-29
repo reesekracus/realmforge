@@ -7,7 +7,9 @@ import './ui/style.css';
 import icons from './ui/icons.svg.html?raw';
 import { BUILD, CATEGORIES, Category, TIERS, nextTier, tierOf, tierRank } from './game/catalog';
 import { BuildingType, tileAt } from './game/map';
-import { stepMonth } from './game/sim';
+import { migrate, stepMonth } from './game/sim';
+import { REACH, coverage, fertility, inReach } from './game/reach';
+import { storyFor } from './game/stories';
 import {
   Change, GameState, MonthReport, SEASONS, Tool, UndoStep, costAt, demolish, newGame, placeBuilding, placeRoad,
   refund, roadPath, season, undoLast, whyNot, year,
@@ -37,6 +39,8 @@ function loadGame(): { s: GameState; resumed: boolean } {
 }
 const loaded = loadGame();
 const s = loaded.s;
+migrate(s);
+const news = (s.log ??= []);
 s.paused = false;
 const undo: UndoStep[] = [];
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch { /* storage full or blocked */ } }
@@ -75,7 +79,6 @@ function toast(text: string, action?: { label: string; run: () => void }) {
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => ($('#toast').hidden = true), action ? 4500 : 2800);
 }
-const soon = (what: string) => toast(`${what} arrive in a later test build.`);
 
 /* ---------- town crier: guided start and news ---------- */
 interface Step { text: string; tab?: Category; tool?: Tool }
@@ -86,13 +89,22 @@ const GUIDE: Step[] = [
   { text: `${CITY} will grow by itself now. Tap gold, people, food or mood at the top to see why.` },
 ];
 let newsTimer = 0;
+let crierAt: { x: number; y: number } | null = null;
 function crier(text: string, kind: '' | 'danger' | 'omen' = '', hold = 12000) {
+  crierAt = null;
   const c = $('#crier');
   c.classList.remove('danger', 'omen', 'pulse');
   if (kind) c.classList.add(kind);
   c.querySelector('b')!.textContent = text;
   clearTimeout(newsTimer);
   if (s.guide >= 0) newsTimer = window.setTimeout(showGuide, hold);
+}
+/** Announces news through the crier and keeps it for the Council's record. Tapping it goes to the place. */
+function announce(text: string, kind: '' | 'danger' | 'omen' = '', at?: { x: number; y: number }) {
+  news.push({ m: s.month, text, kind, ...(at ?? {}) });
+  if (news.length > 30) news.shift();
+  crier(text, kind);
+  crierAt = at ?? null;
 }
 function showGuide() {
   if (s.guide < 0) return;
@@ -113,6 +125,7 @@ $('#crier').onclick = () => {
     openStat('gold');
     return;
   }
+  if (crierAt && world) { world.camera.centerOn(crierAt.x, crierAt.y); world.select(crierAt.x, crierAt.y); openStat({ ...crierAt }); return; }
   world?.camera.centerOn(crossroads, crossroads - 1);
 };
 
@@ -156,7 +169,7 @@ let tag: { x: number; y: number; text: string; bad: boolean } | null = null;
 
 function setTool(t: Tool | null) {
   tool = t; pending = null; drag = null;
-  world?.clearMarks(); setTag(null);
+  world?.clearMarks(); setTag(null); drawOverlay();
   if (world) world.camera.placing = !!t;
   $('#placebar').hidden = !t;
   if (t) {
@@ -194,6 +207,7 @@ function preview(t: BuildingType, x: number, y: number) {
   const why = whyNot(s, t, x, y);
   if (!tileAt(s.map, x, y)) { world!.clearMarks(); setTag(null); return false; }
   world!.showGhost(t, x, y, !why);
+  if (REACH[t]) drawOverlay({ type: t, x, y });
   setTag({ x, y, text: why || `${costAt(s, t, x, y)}`, bad: !!why });
   return !why;
 }
@@ -270,7 +284,7 @@ function changed(ch: Change, msg: string | null) {
   world?.clearMarks(); setTag(null);
   if (undo.length > 60) undo.shift();
   if (msg) toast(msg, { label: 'Undo', run: doUndo });
-  fc = forecast(); hud(); save();
+  fc = forecast(); hud(); save(); drawOverlay();
   if (isBrowser() || !$('#build').hidden) renderCards();
   if (sheet) renderSheet();
 }
@@ -322,13 +336,20 @@ function month() {
   const tier1 = tierOf(s.people), sn1 = season(s);
   if (tierRank(tier1) > tierRank(tier0)) {
     const opened = (Object.keys(BUILD) as Tool[]).filter((k) => BUILD[k].tier === tier1).map((k) => BUILD[k].name);
-    crier(`${CITY} is now a ${tier1}!${opened.length ? ' New to build: ' + opened.join(', ') + '.' : ''}`, 'omen', 20000);
-  } else if (r.food.fed < 1) crier('People are going hungry. Build farmsteads, or a mill on the river.', 'danger');
-  else if (s.gold < 0) crier('The treasury is empty. Raise the tithe or build market stalls.', 'danger');
+    announce(`${CITY} is now a ${tier1}!${opened.length ? ' New to build: ' + opened.join(', ') + '.' : ''}`, 'omen');
+  } else if (r.food.fed < 1) announce('People are going hungry. Build farmsteads, or a mill on the river.', 'danger');
+  else if (s.gold < 0) announce('The treasury is empty. Raise the tithe or build market stalls.', 'danger');
   else if (sn1 !== sn0 && sn1 === 3) {
     const months = s.people ? s.stores / s.people : 9;
-    crier(months >= 3 ? 'Winter has come. Nothing grows, but the granary is full enough.' : 'Winter has come and the granary is low. Build farmsteads before spring.', months >= 3 ? '' : 'danger');
-  } else if (sn1 !== sn0 && sn1 === 0) crier(`Spring returns to ${CITY}. The fields are being sown.`);
+    announce(months >= 3 ? 'Winter has come. Nothing grows, but the granary is full enough.' : 'Winter has come and the granary is low. Build farmsteads before spring.', months >= 3 ? '' : 'danger');
+  } else if (sn1 !== sn0 && sn1 === 0) announce(`Spring returns to ${CITY}. The fields are being sown.`);
+  else if (sn1 !== sn0 && sn1 === 2) announce('Autumn. The harvest is coming in, the biggest of the year.');
+  else if (r.people.births > 0 && s.month % 3 === 1) {
+    const homesList = s.map.buildings.filter((b) => b.type === 'cottage' || b.type === 'farm');
+    const b = homesList[(s.month * 7919) % Math.max(1, homesList.length)];
+    if (b) announce(`A child was born to ${storyFor(s, b).title.replace(/^The /, 'the ')}.`, '', { x: b.x, y: b.y });
+  } else if (r.people.settlers >= 3 && s.month % 3 === 2) announce(`${r.people.settlers} settlers arrived on the road and found homes.`);
+  if (sn1 !== sn0) world?.setSeason(sn1);
   hud();
   if (sheet) renderSheet();
   if (isBrowser() || !$('#build').hidden) renderCards();
@@ -362,7 +383,7 @@ function hud() {
 }
 
 /* ---------- sheets: stat breakdowns, buildings, settings ---------- */
-type SheetKind = 'gold' | 'people' | 'food' | 'mood' | 'need' | 'settings' | { x: number; y: number };
+type SheetKind = 'gold' | 'people' | 'food' | 'mood' | 'need' | 'settings' | 'council' | { x: number; y: number };
 let sheet: SheetKind | null = null;
 function openStat(k: SheetKind) { if (!isBrowser()) openBuild(false); if (tool) setTool(null); sheet = k; renderSheet(); }
 function closeInfo() { sheet = null; $('#info').hidden = true; }
@@ -396,11 +417,14 @@ function renderSheet() {
     body = `<div class="big">${fmt(s.people)} <small>people</small></div>
       ${nt ? `<div><div class="slab"><span>Next: ${nt[0]}</span><b>${fmt(s.people)} / ${fmt(nt[1])}</b></div><div class="meter"><i style="width:${Math.min(100, ((s.people - lo) / (nt[1] - lo)) * 100)}%"></i></div></div>` : ''}
       <div class="rows">
+        ${row('Families', fmt(r.people.families))}
+        ${row('Children · adults · elders', `${fmt(r.people.kids)} · ${fmt(r.people.adults)} · ${fmt(r.people.elders)}`)}
         ${row('Homes', `${fmt(r.homes)} beds`)}
         ${row('Working age', `${fmt(r.workers)} for ${fmt(r.jobs)} jobs`)}
         ${row('Births next month', signed(r.people.births), cls(r.people.births))}
         ${row('Settlers arriving', signed(r.people.settlers), cls(r.people.settlers))}
         ${row('Deaths', signed(-r.people.deaths), cls(-r.people.deaths))}
+        ${row('Children coming of age', fmt(r.people.grownUp))}
         ${row('Leaving', signed(-r.people.leaving), cls(-r.people.leaving))}
       </div>
       ${tip(r.homes <= s.people ? 'Every home is full. Build cottages so families can grow.' : s.mood < 50 ? 'Settlers only come when mood is above 50%.' : 'Free homes and a happy town bring settlers.')}`;
@@ -413,6 +437,7 @@ function renderSheet() {
         ${row('Eaten each month', fmt(r.food.eaten))}
         ${row('In the granary', `${fmt(s.stores)} (${months.toFixed(1)} months)`)}
         ${row('Farmsteads', fmt(r.food.farms))}
+        ${row('Soil and fields', r.food.farms ? pct(r.food.soil) : 'none')}
         ${row('Mill bonus', r.food.millBonus ? `+${Math.round((r.food.millBonus / Math.max(1, r.food.farms)) * 100)}%` : 'none')}
         ${row('Smithy tools', r.food.toolBonus ? `+${pct(r.food.toolBonus)}` : 'none')}
       </div>
@@ -435,6 +460,10 @@ function renderSheet() {
     title = 'What the city needs';
     body = `<div>${list.map(([i, l, v, c, p]) => `<div class="drow">${ico(i)}<div class="meter"><i style="width:${v}%;background:${c}"></i></div><b>${v}</b><p>${l}: ${p}</p></div>`).join('')}</div>
       ${tip(`Most wanted right now: ${top[1].toLowerCase()}.`)}`;
+  } else if (sheet === 'council') {
+    title = 'The Council';
+    body = council(r).map(([i, who, text]) => `<div class="adv"><i>${ico(i)}</i><div><b>${who}</b><p>${text}</p></div></div>`).join('')
+      + (news.length ? `<div class="slab" style="margin-top:6px"><span>The crier’s record</span></div><div class="rows">${news.slice(-6).reverse().map((n) => row(n.text, `${SEASONS[Math.floor((n.m % 12) / 3)]} ${Math.floor(n.m / 12) + 1}`)).join('')}</div>` : '');
   } else if (sheet === 'settings') {
     title = 'Settings';
     body = `<div><div class="slab"><span>Speed</span><b>${s.paused ? 'Paused' : s.speed + '×'}</b></div>
@@ -445,9 +474,10 @@ function renderSheet() {
     const { x, y } = sheet, t = tileAt(s.map, x, y);
     if (!t) return closeInfo();
     if (t.b >= 0) {
-      const b = s.map.buildings[t.b], d = BUILD[b.type];
-      title = d.name;
-      body = `<div class="story"><img src="${art(b.type)}" alt=""><p class="fam" style="margin:0">${d.does}</p></div>
+      const b = s.map.buildings[t.b], d = BUILD[b.type], st = storyFor(s, b);
+      title = st.title;
+      body = `<div class="story"><img src="${art(b.type)}" alt=""><div>${st.people ? `<p class="fam" style="margin:0 0 4px">${st.people}</p>` : ''}<p class="hint" style="margin:0">${st.people && st.title !== d.name ? d.name + '. ' : ''}${d.does}</p></div></div>
+        <div class="lines">${st.lines.map((l) => `<p>${l}</p>`).join('')}</div>
         <dl class="kv">
           ${d.homes ? `<dt>Houses</dt><dd>${d.homes} people</dd>` : ''}
           ${d.jobs ? `<dt>Workers</dt><dd>${d.jobs} needed, ${pct(r.staffing)} staffed</dd>` : ''}
@@ -491,6 +521,7 @@ function goldRows(r: MonthReport) {
     + row('Market fees', signed(g.fees), cls(g.fees))
     + row('Building upkeep', signed(-g.upkeep), cls(-g.upkeep))
     + row('Road repairs', signed(-g.roads), cls(-g.roads))
+    + (g.firewood ? row('Winter firewood', signed(-g.firewood), 'dn') : '')
     + row('Each month', signed(g.net), 'tot');
 }
 
@@ -507,8 +538,86 @@ addEventListener('keydown', (e) => {
 });
 
 /* ---------- not in this build yet ---------- */
-$('#ovlBtn').onclick = () => soon('Map overlays');
-$('#councilBtn').onclick = () => soon('The Council and its advisers');
+$('#councilBtn').onclick = () => openStat('council');
+
+/** What each adviser says, from next month's forecast. */
+function council(r: MonthReport): [string, string, string][] {
+  const out: [string, string, string][] = [];
+  const g = r.gold;
+  out.push(['coin', 'The Steward', g.net < 0
+    ? `We spend ${fmt(-g.net)} gold a month more than we take in. Raise the tithe a little, or build market stalls near the homes.`
+    : s.gold > 1500 && s.tithe > 6 ? `The coffers hold ${fmt(s.gold)} gold. We could lower the tithe and the people would thank you.`
+    : `We take in ${signed(g.net)} gold a month. The treasury is steady.`]);
+  const perYear = (r.food.farms * (1 + r.food.toolBonus) + r.food.millBonus) * 30 * r.food.soil * r.staffing * 10.2; // 3 months of each season
+  const ratio = s.people ? perYear / (s.people * 12) : 2;
+  const more = Math.max(1, Math.ceil((s.people * 12 - perYear) / (30 * Math.max(0.6, r.food.soil) * 10.2)));
+  out.push(['food', 'The Reeve', ratio < 1
+    ? `Over a year our farms feed about ${pct(ratio)} of the town. We need ${more} more farmstead${more > 1 ? 's' : ''}, on good soil by the river.`
+    : `Our farms grow enough for the whole year, with ${pct(ratio - 1)} to spare.${season(s) === 2 && s.stores < s.people * 3 ? ' But the granary is thin for winter.' : ''}`]);
+  const watch = s.map.buildings.filter((b) => b.type === 'watch').length;
+  out.push(['shield', 'The Captain of the Watch', !watch
+    ? (isLocked('watch') ? `All is quiet. When ${CITY} becomes a village, raise a Watch house among the homes.` : 'There is no Watch. Raise a Watch house among the homes.')
+    : r.reach.safety < 0.75 ? `Only ${pct(r.reach.safety)} of homes are within reach of the Watch. Raise another on the far side of town.`
+    : 'The streets are safe and the gates are kept.']);
+  const free = r.homes - s.people, d = r.demand;
+  const top = d.homes >= d.markets && d.homes >= d.workshops ? 'Families are waiting for cottages.' : d.markets >= d.workshops ? (r.reach.trade < 0.75 ? 'Some homes are far from any market. Build a stall near them.' : 'The markets are crowded. Build another stall.') : 'Idle hands want work. A smithy or a mill would help.';
+  out.push(['hammer', 'The Master Builder', `We have ${fmt(Math.max(0, free))} free bed${free === 1 ? '' : 's'}. ${top}`]);
+  const rows = r.mood.slice(1).sort((a, b) => a[1] - b[1]);
+  const worst = rows[0], best = rows[rows.length - 1];
+  out.push(['mood', 'The Elder', worst && worst[1] < 0 ? `Folk grumble most about this: ${worst[0].toLowerCase()}.` : `The people are content. What cheers them most: ${(best ? best[0] : 'life in the realm').toLowerCase()}.`]);
+  return out;
+}
+
+/* ---------- overlays ---------- */
+type Overlay = 'trade' | 'safety' | 'faith' | 'soil';
+let overlay: Overlay | null = null;
+const OVL: Record<Overlay, { types: BuildingType[]; color: number; css: string; label: string; none: string }> = {
+  trade: { types: ['market'], color: 0xe0b354, css: '#E0B354', label: 'Within reach of a market', none: 'Homes too far from a market' },
+  safety: { types: ['watch'], color: 0x5b8fd9, css: '#5B8FD9', label: 'Kept safe by the Watch', none: 'Homes beyond the Watch' },
+  faith: { types: ['chapel', 'shrine'], color: 0xb58ae0, css: '#B58AE0', label: 'Near a chapel or shrine', none: 'Homes without' },
+  soil: { types: [], color: 0x6fcf4a, css: '', label: '', none: '' },
+};
+const forTool: Partial<Record<BuildingType, Overlay>> = { market: 'trade', watch: 'safety', chapel: 'faith', shrine: 'faith' };
+$('#ovlBtn').onclick = () => { const o = $('#ovl'); o.hidden = !o.hidden; if (!o.hidden) closeInfo(); };
+$$('[data-ovl]').forEach((b) => (b.onclick = () => { setOverlay(overlay === b.dataset.ovl ? null : (b.dataset.ovl as Overlay)); if (!isBrowser()) $('#ovl').hidden = true; }));
+function setOverlay(k: Overlay | null) {
+  overlay = k;
+  $$('[data-ovl]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ovl === k)));
+  $('#ovlBtn .ibtn').setAttribute('aria-pressed', String(!!k));
+  drawOverlay();
+}
+/** Shades the map for the chosen overlay, plus the reach of a building being placed. */
+function drawOverlay(placing?: { type: BuildingType; x: number; y: number }) {
+  if (!world) return;
+  const k = placing ? forTool[placing.type] ?? overlay : overlay;
+  const lg = $('#legend');
+  if (!k) { world.showOverlay(null); lg.hidden = true; return; }
+  const n = s.map.size, cells: { i: number; color: number; alpha: number }[] = [];
+  if (k === 'soil') {
+    const f = fertility(s.map);
+    s.map.tiles.forEach((t, i) => {
+      if (t.g === 'water' || t.g === 'bridge' || t.g === 'road') return;
+      const v = Math.max(0, Math.min(1, (f[i] - 0.72) / 0.6));
+      cells.push({ i, color: mix(0x9a6a3a, 0x6fcf4a, v), alpha: 0.42 });
+    });
+    lg.innerHTML = `<span class="sw" style="background:#9a6a3a"></span>Poor soil <span class="sw" style="background:#6fcf4a"></span>Rich soil`;
+  } else {
+    const o = OVL[k], cov = coverage(s.map, ...o.types);
+    for (let i = 0; i < n * n; i++) {
+      const x = i % n, y = (i / n) | 0;
+      const fresh = !!placing && !cov[i] && inReach(placing.type, placing.x, placing.y, x, y);
+      if (cov[i] || fresh) cells.push({ i, color: o.color, alpha: fresh ? 0.5 : 0.34 });
+    }
+    for (const b of s.map.buildings) if (BUILD[b.type].homes && !cov[b.y * n + b.x] && !(placing && inReach(placing.type, placing.x, placing.y, b.x, b.y))) cells.push({ i: b.y * n + b.x, color: 0xd0604a, alpha: 0.55 });
+    lg.innerHTML = `<span class="sw" style="background:${o.css}"></span>${o.label} <span class="sw" style="background:#D0604A"></span>${o.none}`;
+  }
+  world.showOverlay(cells);
+  lg.hidden = false;
+}
+const mix = (a: number, b: number, t: number) => {
+  const ch = (sh: number) => Math.round(((a >> sh) & 255) + ((((b >> sh) & 255) - ((a >> sh) & 255)) * t));
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+};
 
 /* ---------- the map ---------- */
 ($('#crest') as HTMLElement).style.backgroundImage = `url(art/${RACE}_art.jpg)`;
@@ -531,6 +640,7 @@ world = new WorldView({
   },
 });
 world.onFrame = placeTag;
+world.setSeason(season(s));
 world.init().then(() => {
   const cv = world!.app.canvas;
   cv.addEventListener('contextmenu', (e) => { e.preventDefault(); if (tool) setTool(null); });

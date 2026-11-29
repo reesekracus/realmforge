@@ -3,6 +3,8 @@ import { GameMap, BuildingType } from '../game/map';
 import { CHUNK, GS, GroundTextures, chunkRect, paintChunk } from './ground';
 import { TH, TW, isoX, isoY, tileFromWorld } from './iso';
 import { Camera, ToolHooks } from './camera';
+import { Life } from './life';
+import { seasonTrees } from './seasonart';
 
 const ART = 'art/';
 
@@ -37,7 +39,12 @@ export class WorldView {
   private ready = false;
   private tex!: GroundTextures;
   private bt: Partial<Record<BuildingType, Texture>> = {};
-  private trees: Texture[] = [];
+  /** Tree textures for each season: [season][variant]. */
+  private trees: Texture[][] = [];
+  private season = 0;
+  private millHollow?: Texture;
+  private overlay = new Graphics();
+  life!: Life;
   private shadow!: Texture;
   private treeSprites = new Map<number, Sprite[]>();
   private buildingSprites: Sprite[] = [];
@@ -68,8 +75,9 @@ export class WorldView {
     cv.id = 'map';
     cv.setAttribute('aria-label', 'City map. Drag to move, pinch or scroll to zoom.');
     host.appendChild(cv);
-    this.world.addChild(this.ground, this.objects, this.marks, this.ghostLayer);
-    this.app.stage.addChild(this.world);
+    this.life = new Life(this.objects);
+    this.world.addChild(this.ground, this.overlay, this.objects, this.life.air, this.marks, this.ghostLayer);
+    this.app.stage.addChild(this.world, this.life.sky);
 
     this.camera = new Camera({
       el: cv, mapSize: this.o.map.size, minZoom: 0.45, maxZoom: 2.6, viewport: this.o.viewport,
@@ -79,10 +87,15 @@ export class WorldView {
     // Render only when something changed: keeps phones cool and saves battery.
     this.app.ticker.autoStart = false;
     this.app.ticker.stop();
-    let last = performance.now();
+    let last = performance.now(), lastLife = last;
     const loop = (now: number) => {
       const dt = now - last; last = now;
       this.camera.update(dt);
+      if (this.ready && this.life.active && now - lastLife >= this.life.frameMs) {
+        const z = this.camera.s.z, sc = this.app.screen;
+        this.life.update((now - lastLife) / 1000, new Rectangle(this.camera.s.x / z, this.camera.s.y / z, sc.width / z, sc.height / z), sc.width, sc.height);
+        lastLife = now; this.dirty = true;
+      }
       if (this.dirty) { this.apply(); this.app.render(); this.dirty = false; this.onFrame?.(); }
       requestAnimationFrame(loop);
     };
@@ -122,14 +135,20 @@ export class WorldView {
     const standing = [...new Set(map.buildings.map((b) => b.type))];
     const loadB = async (t: BuildingType) => { this.bt[t] = await Assets.load<Texture>(`${ART}${race}_b_${t}.webp`); };
     await Promise.all(standing.map(loadB));
-    this.trees = await Promise.all(['tree', 'tree2'].map((t) => Assets.load<Texture>(`${ART}${race}_${t}.webp`)));
+    const treeImgs = await Promise.all(['tree', 'tree2'].map((t) => img(`${race}_${t}.webp`)));
+    this.trees = seasonTrees(treeImgs);
+    if (map.buildings.some((b) => b.type === 'mill')) this.millHollow = await Assets.load<Texture>(`${ART}${race}_b_mill_hollow.webp`);
+    else Assets.load<Texture>(`${ART}${race}_b_mill_hollow.webp`).then((t) => (this.millHollow = t)).catch(() => {});
     this.shadow = Texture.from(shadowCanvas());
     const rest = (Object.keys(WIDTH) as BuildingType[]).filter((t) => !this.bt[t]);
     Promise.all(rest.map(loadB)).then(() => (this.dirty = true)).catch((e) => console.error(e));
 
     for (let i = 0; i < map.tiles.length; i++) this.syncTrees(i);
+    this.syncLifeTrees();
     this.syncBuildings();
+    this.life.setWater(map.tiles.flatMap((t, i) => (t.g === 'water' ? [[isoX(i % map.size, (i / map.size) | 0), isoY(i % map.size, (i / map.size) | 0)] as [number, number]] : [])));
     this.ready = true;
+    this.life.setWinter(this.season === 3, this.app.screen.width, this.app.screen.height);
     this.dirty = true;
 
     // Ground chunks, centre first, one per frame so the page stays responsive while painting.
@@ -145,14 +164,56 @@ export class WorldView {
     }
   }
 
-  private paint(cx: number, cy: number) {
-    const ch = paintChunk(this.map, this.tex, cx, cy);
+  private paint(cx: number, cy: number, fade = false) {
+    const ch = paintChunk(this.map, this.tex, cx, cy, this.season);
     const key = `${cx},${cy}`, old = this.chunks.get(key);
     const sp = new Sprite({ texture: Texture.from(ch.canvas), x: ch.worldX, y: ch.worldY, scale: 1 / GS, cullable: true });
     this.ground.addChild(sp);
     this.chunks.set(key, sp);
-    if (old) { old.destroy({ texture: true, textureSource: true }); }
+    if (!old) { this.dirty = true; return; }
+    if (!fade) { old.destroy({ texture: true, textureSource: true }); this.dirty = true; return; }
+    // Seasons change slowly: the new picture fades in over the old one.
+    sp.alpha = 0;
+    const t0 = performance.now();
+    const step = () => {
+      sp.alpha = Math.min(1, (performance.now() - t0) / 1600);
+      this.dirty = true;
+      if (sp.alpha < 1) requestAnimationFrame(step); else old.destroy({ texture: true, textureSource: true });
+    };
+    requestAnimationFrame(step);
+  }
+
+  /** Repaints the land and retints the trees for a season (0 spring … 3 winter). */
+  setSeason(sn: number) {
+    if (sn === this.season || !this.ready) { this.season = sn; return; }
+    this.season = sn;
+    for (let i = 0; i < this.map.tiles.length; i++) this.syncTrees(i);
+    this.syncLifeTrees();
+    this.syncBuildings();
+    this.life.setWinter(sn === 3, this.app.screen.width, this.app.screen.height);
+    const n = Math.ceil(this.map.size / CHUNK), order: [number, number][] = [];
+    for (let cy = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++) order.push([cx, cy]);
+    void (async () => { for (const [cx, cy] of order) { await nextFrame(); this.paint(cx, cy, true); } })();
+  }
+
+  /** Shades tiles for a map overlay: one colour and strength per tile, or null to clear. */
+  showOverlay(cells: { i: number; color: number; alpha: number }[] | null) {
+    const g = this.overlay;
+    g.clear();
+    if (cells) {
+      const n = this.map.size, a = TW / 2, b = TH / 2;
+      for (const c of cells) {
+        const x = c.i % n, y = (c.i / n) | 0, cx = isoX(x, y), cy = isoY(x, y);
+        g.poly([cx, cy - b, cx + a, cy, cx, cy + b, cx - a, cy]).fill({ color: c.color, alpha: c.alpha });
+      }
+    }
     this.dirty = true;
+  }
+
+  private syncLifeTrees() {
+    const list: Sprite[] = [];
+    for (const arr of this.treeSprites.values()) for (let i = 1; i < arr.length; i += 2) list.push(arr[i]);
+    this.life.setTrees(list);
   }
 
   /**
@@ -163,6 +224,7 @@ export class WorldView {
     if (!this.ready) return;
     const map = this.map;
     for (const i of changed) this.syncTrees(i);
+    this.syncLifeTrees();
     this.syncBuildings();
     const n = Math.ceil(map.size / CHUNK), reach = TW * 2;
     for (let cy = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++) {
@@ -212,12 +274,16 @@ export class WorldView {
   private syncBuildings() {
     for (const s of this.buildingSprites) s.destroy();
     this.buildingSprites = [];
+    const life: { type: BuildingType; sprite: Sprite }[] = [];
     for (const b of this.map.buildings) {
-      const tx = this.bt[b.type];
+      const tx = b.type === 'mill' && this.millHollow ? this.millHollow : this.bt[b.type];
       if (!tx) continue;
       const [sh, sp] = this.buildingSprite(b.type, tx, b.x, b.y);
+      if (this.season === 3) sp.tint = 0xe4ebf3;
       this.buildingSprites.push(sh, sp);
+      if (b.type !== 'mill' || this.millHollow) life.push({ type: b.type, sprite: sp });
     }
+    this.life.setBuildings(life);
     this.dirty = true;
   }
 
@@ -232,7 +298,8 @@ export class WorldView {
   }
 
   private tree(cx: number, cy: number, scale: number, v: number, depth: number) {
-    const tx = this.trees[v > 0.5 ? 0 : 1];
+    const set = this.trees[this.season];
+    const tx = set[(v > 0.5 ? 0 : 1) + (set.length > 2 && ((v * 31) % 1) > 0.5 ? 2 : 0)];
     const w = (34 + v * 16) * scale, h = (w * tx.height) / tx.width;
     const sh = new Sprite({ texture: this.shadow, anchor: 0.5, x: cx + 5 * scale, y: cy, width: w * 0.76, height: w * 0.28, alpha: 0.55, cullable: true });
     const sp = new Sprite({ texture: tx, anchor: { x: 0.5, y: 1 }, x: cx, y: cy + w * 0.06, width: w, height: h, cullable: true });
