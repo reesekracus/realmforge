@@ -28,7 +28,7 @@ for (const [name, opts] of cases) {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   const t0 = Date.now();
-  await page.goto('http://localhost:4173/');
+  await page.goto(process.env.URL || 'http://localhost:4173/');
   await page.waitForSelector('#loading.done', { timeout: 60000 });
   const loadMs = Date.now() - t0;
   await page.waitForTimeout(500);
