@@ -1,6 +1,7 @@
 import { BUILD, tierOf, tierRank, Tier } from './catalog';
 import { Building, GameMap, tileAt } from './map';
 import { inReach } from './reach';
+import { rules } from './races';
 import type { GameState } from './state';
 
 const season = (s: GameState) => Math.floor((s.month % 12) / 3);
@@ -41,6 +42,8 @@ export interface ThreatResult {
   advice: string;
   /** Tiles under water, for a flood. */
   tiles?: number[];
+  /** Orcs: captives taken from a beaten band. */
+  captives?: number;
 }
 
 export interface Threat {
@@ -104,9 +107,12 @@ export function defenceAt(s: GameState, x: number, y: number) {
     if (b.type === 'watch' && inReach('watch', b.x, b.y, x, y)) watch++;
     if (b.type === 'tower' && inReach('watch', b.x, b.y, x, y)) towers++;
   }
-  const staffing = s.report?.staffing ?? 1;
-  // Three watchmen to a Watch house; a tower's archers count as six.
-  return { watch, towers, strength: (watch * 3 + towers * 6) * Math.max(0.4, staffing) };
+  const staffing = s.report?.staffing ?? 1, R = rules(s);
+  // Fighters per Watch house and tower depend on the race (three human watchmen; a tower's archers count double).
+  // Orcs also muster the whole horde: one fighter for every so many adults.
+  const muster = R.muster ? Math.floor(Math.max(0, s.people - s.kids - s.elders) / R.muster) : 0;
+  const fighters = watch * R.watch + towers * R.tower + muster;
+  return { watch, towers, muster, fighters, strength: fighters * Math.max(0.4, staffing) };
 }
 
 /** Where a road leaves the map: a band on the road comes in from there. */
@@ -267,7 +273,7 @@ function nearestForest(m: GameMap, x: number, y: number) {
 export function resolve(s: GameState, t: Threat): ThreatResult {
   const m = s.map, seed = m.seed, M = s.month;
   const d = defenceAt(s, t.x, t.y);
-  const r: ThreatResult = { outcome: 'driven', burned: [], gold: 0, food: 0, wounded: 0, lost: 0, defenders: d.watch * 3 + d.towers * 4, helped: [], advice: '' };
+  const r: ThreatResult = { outcome: 'driven', burned: [], gold: 0, food: 0, wounded: 0, lost: 0, defenders: d.fighters, helped: [], advice: '' };
   const target = live(m).find((b) => b.x === t.x && b.y === t.y);
   const helpedBy = () => {
     if (d.watch) r.helped.push(`${d.watch} Watch house${d.watch > 1 ? 's' : ''} within reach`);
@@ -333,7 +339,7 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
       r.burned = live(m).filter(isHome).sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y)).slice(0, burn).map((b) => [b.x, b.y]);
     }
     if (!d.watch && !d.towers) r.helped.push(`Nothing: no Watch stood near the ${target ? name(target) : 'homes'}`);
-    const want = Math.max(1, Math.ceil((need - d.strength) / (3 * Math.max(0.4, s.report?.staffing ?? 1))));
+    const want = Math.max(1, Math.ceil((need - d.strength) / (rules(s).watch * Math.max(0.4, s.report?.staffing ?? 1))));
     r.advice = `We needed about ${want} more Watch house${want > 1 ? 's' : ''} within reach of the ${side} side. ${t.kind === 'raiders' ? 'Wall towers count double.' : 'They will come back if it stays easy.'}`;
   }
   return r;
@@ -355,6 +361,11 @@ function apply(s: GameState, t: Threat) {
   const adults = Math.max(0, s.people - s.kids - s.elders);
   r.lost = Math.min(r.lost, adults);
   s.people -= r.lost;
+  // Orcs drag the beaten home as captives.
+  if (s.race === 'orcs' && r.outcome === 'driven' && t.kind !== 'wolves' && t.kind !== 'fire' && t.kind !== 'flood') {
+    r.captives = Math.max(1, Math.round(t.size * 0.1));
+    s.captives = (s.captives ?? 0) + r.captives;
+  }
 }
 
 function omenText(s: GameState, t: Threat) {
@@ -406,6 +417,7 @@ export function reportOf(t: Threat) {
   if (t.kind !== 'winter') rows.push([t.kind === 'flood' ? 'Seed and grain lost' : 'Food lost', `${r.food}`]);
   if (t.kind !== 'flood' && t.kind !== 'winter') rows.push(['Wounded', String(r.wounded)]);
   rows.push([t.kind === 'winter' ? 'Elders lost to the cold' : 'Lost', String(r.lost)]);
+  if (r.captives) rows.push(['Captives taken', String(r.captives)]);
   return { title, head, rows, helped: r.helped, advice: r.advice };
 }
 

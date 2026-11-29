@@ -1,6 +1,7 @@
 import { BUILD, CLEAR_COST, tierOf, tierRank } from './catalog';
 import { Building, BuildingType, GameMap, Tile, generateHumanMap, tileAt } from './map';
 import { ThreatState, newThreats } from './threats';
+import { Race, RULES } from './races';
 
 export type Tool = BuildingType | 'road';
 
@@ -29,6 +30,12 @@ export interface GameState {
   log?: News[];
   /** Fire, flood, hard winters, wolves and raids: warned, then struck, then reported. */
   threats?: ThreatState;
+  /** The people who founded the realm. Older saves are human. */
+  race?: Race;
+  /** Orcs only: captives who work and eat but do not breed. Not counted in people. */
+  captives?: number;
+  /** Forest tiles cleared for building since the founding (elves mourn them). */
+  felled?: number;
 }
 
 export interface News { m: number; text: string; x?: number; y?: number; kind?: '' | 'danger' | 'omen' }
@@ -37,16 +44,20 @@ export interface MonthReport {
   homes: number; workers: number; jobs: number; staffing: number;
   food: { grown: number; eaten: number; fed: number; farms: number; soil: number; millBonus: number; toolBonus: number; season: number };
   gold: { tithe: number; fees: number; upkeep: number; roads: number; firewood: number; net: number };
-  people: { births: number; settlers: number; deaths: number; leaving: number; grownUp: number; kids: number; adults: number; elders: number; families: number; cold?: number };
+  people: { births: number; settlers: number; deaths: number; leaving: number; grownUp: number; kids: number; adults: number; elders: number; families: number; cold?: number; captives?: number; taken?: number; escaped?: number; revolt?: [number, number] | null };
   /** Share of homes within reach of a market, the Watch, and a chapel or shrine. */
   reach: { trade: number; safety: number; faith: number };
   mood: [string, number][];
   demand: { homes: number; markets: number; workshops: number };
 }
 
-export function newGame(seed = 7): GameState {
+export function newGame(seed = 7, race: Race = 'humans'): GameState {
   const map = generateHumanMap(seed);
-  return { version: 1, map, gold: 1000, people: 40, kids: 12, elders: 4, stores: 260, mood: 70, tithe: 10, month: 0, speed: 1, paused: false, guide: 0, report: null, threats: newThreats() };
+  const st = RULES[race].start;
+  return {
+    version: 1, map, gold: 1000, people: st.people, kids: st.kids, elders: st.elders, stores: 260, mood: 70, tithe: 10, month: 0, speed: 1, paused: false, guide: 0, report: null, threats: newThreats(),
+    race, ...(race === 'orcs' ? { captives: 0 } : {}), felled: 0,
+  };
 }
 
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;
@@ -119,7 +130,7 @@ export function placeBuilding(s: GameState, type: BuildingType, x: number, y: nu
   const cost = costAt(s, type, x, y);
   undo.push(snapshot(s, [i, ...fields], BUILD[type].name, cost));
   s.gold -= cost;
-  if (t.g === 'forest') t.g = 'grass';
+  if (t.g === 'forest') { t.g = 'grass'; s.felled = (s.felled ?? 0) + 1; }
   t.b = m.buildings.length;
   m.buildings.push({ type, x, y });
   for (const f of fields) m.tiles[f].g = 'field';
@@ -145,7 +156,7 @@ export function placeRoad(s: GameState, path: { x: number; y: number }[], undo: 
   if (!take.length) return null;
   undo.push(snapshot(s, take, take.length > 1 ? `${take.length} roads` : 'Road', total));
   s.gold -= total;
-  for (const i of take) m.tiles[i].g = 'road';
+  for (const i of take) { if (m.tiles[i].g === 'forest') s.felled = (s.felled ?? 0) + 1; m.tiles[i].g = 'road'; }
   return { tiles: take, label: 'Road' };
 }
 
@@ -198,7 +209,10 @@ export function rebuild(s: GameState, x: number, y: number, undo: UndoStep[]): C
 export function undoLast(s: GameState, undo: UndoStep[]): Change | null {
   const u = undo.pop();
   if (!u) return null;
-  for (const [i, t] of u.tiles) s.map.tiles[i] = { ...t };
+  for (const [i, t] of u.tiles) {
+    if (t.g === 'forest' && s.map.tiles[i].g !== 'forest') s.felled = Math.max(0, (s.felled ?? 0) - 1);
+    s.map.tiles[i] = { ...t };
+  }
   s.map.buildings = u.buildings;
   reindex(s.map);
   s.gold += u.gold;

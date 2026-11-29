@@ -26,7 +26,7 @@ export function play(s: GameState, undo: UndoStep[]) {
   const r = s.report;
   if (!r) return;
   for (const b of s.map.buildings) if (b.ruin && s.gold > rebuildCost(b.type) + 100) rebuild(s, b.x, b.y, undo);
-  const winterNeed = s.people * 1.15;
+  const winterNeed = r.food.eaten * 1.15;
   const grows = r.food.farms * 30 * r.food.soil * 0.85;
   if (grows < winterNeed) build('farm');
   if (r.demand.homes > 35) { build('cottage'); build('cottage'); }

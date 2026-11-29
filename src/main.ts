@@ -16,6 +16,7 @@ import {
 } from './game/state';
 import { DANGER, LEVELS, RAIDS, Threat, ThreatEvent, ThreatKind, ThreatLevel, defenceAt, reportOf, sideOf, stepThreats } from './game/threats';
 import { RAID } from './render/walkers';
+import { RACES, Race, rules } from './game/races';
 import { PathMark, WorldView } from './render/world';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -31,13 +32,16 @@ const RACE = 'humans';
 const CITY = 'Riverhold';
 
 /* ---------- the realm, saved on this device ---------- */
-const SAVE_KEY = 'realmforge.save.v1';
+/** A realm of another race can be tried with ?race=dwarves (elves, orcs); it keeps its own save. Race select arrives with the races milestone. */
+const ASKED = new URLSearchParams(location.search).get('race') as Race | null;
+const START_RACE: Race = ASKED && RACES.includes(ASKED) ? ASKED : 'humans';
+const SAVE_KEY = 'realmforge.save.v1' + (START_RACE === 'humans' ? '' : '.' + START_RACE);
 function loadGame(): { s: GameState; resumed: boolean } {
   try {
     const j = localStorage.getItem(SAVE_KEY);
     if (j) { const s = JSON.parse(j) as GameState; if (s?.version === 1 && s.map?.tiles?.length === s.map.size * s.map.size) return { s, resumed: true }; }
   } catch { /* private mode or a damaged save: start fresh */ }
-  return { s: newGame(), resumed: false };
+  return { s: newGame(7, START_RACE), resumed: false };
 }
 const loaded = loadGame();
 const s = loaded.s;
@@ -361,6 +365,11 @@ function month() {
     const b = homesList[(s.month * 7919) % Math.max(1, homesList.length)];
     if (b) announce(`A child was born to ${storyFor(s, b).title.replace(/^The /, 'the ')}.`, '', { x: b.x, y: b.y });
   } else if (r.people.settlers >= 3 && s.month % 3 === 2) announce(`${r.people.settlers} settlers arrived on the road and found homes.`);
+  if (r.people.revolt) {
+    const [x, y] = r.people.revolt;
+    world?.refresh([y * s.map.size + x]);
+    announce('The orcs have turned on their masters and put a building to the torch! Raise their Fear.', 'danger', { x, y });
+  }
   if (sn1 !== sn0) world?.setSeason(sn1);
   onThreats(stepThreats(s));
   world?.setTown(s.people, sn1);
@@ -391,7 +400,7 @@ function hud() {
   $('[data-stat=gold]').classList.toggle('bad', s.gold < 0);
   $('[data-stat=food]').classList.toggle('bad', fc.food.fed < 1);
   $('[data-stat=mood]').classList.toggle('bad', s.mood < 40);
-  $('#date').textContent = `${tierOf(s.people)} · ${SEASONS[season(s)]}, Year ${year(s)}`;
+  $('#date').textContent = `${tierOf(s.people)}${s.race && s.race !== 'humans' ? ' of ' + rules(s).name : ''} · ${SEASONS[season(s)]}, Year ${year(s)}`;
   const bars = $$('#needBtn .tr i'), d = fc.demand;
   [d.homes, d.markets, d.workshops].forEach((v, i) => (bars[i].style.height = `${Math.max(6, v)}%`));
 }
@@ -437,7 +446,7 @@ function renderSheet() {
         ${row('Homes', `${fmt(r.homes)} beds`)}
         ${row('Working age', `${fmt(r.workers)} for ${fmt(r.jobs)} jobs`)}
         ${row('Births next month', signed(r.people.births), cls(r.people.births))}
-        ${row('Settlers arriving', signed(r.people.settlers), cls(r.people.settlers))}
+        ${s.race === 'orcs' ? row('Captives in the pens', fmt(s.captives ?? 0)) + row('Captives taken / escaped', `${signed(r.people.taken ?? 0)} / ${signed(-(r.people.escaped ?? 0))}`) : row('Settlers arriving', signed(r.people.settlers), cls(r.people.settlers))}
         ${row('Deaths', signed(-r.people.deaths), cls(-r.people.deaths))}
         ${row('Children coming of age', fmt(r.people.grownUp))}
         ${row('Leaving', signed(-r.people.leaving), cls(-r.people.leaving))}
@@ -459,11 +468,12 @@ function renderSheet() {
       ${tip(r.food.season === 3 ? 'Nothing grows in winter. The town lives on what the granary holds.' : 'Autumn brings the biggest harvest. Store enough for three winter months.')}`;
   } else if (sheet === 'mood') {
     const total = Math.max(5, Math.min(100, r.mood.reduce((n, [, v]) => n + v, 0)));
-    title = 'Mood';
-    body = `<div class="big">${s.mood}% <small>content</small></div>
+    const fear = rules(s).spirit === 'fear';
+    title = fear ? 'Fear' : 'Mood';
+    body = `<div class="big">${s.mood}% <small>${fear ? 'fear of the warchief' : 'content'}</small></div>
       <div class="rows">${r.mood.map(([l, v], i) => row(l, i === 0 ? `${v}` : signed(v), i === 0 ? '' : cls(v))).join('')}
       ${row('Heading towards', `${total}%`, 'tot')}</div>
-      ${tip('Below 35% families start to leave. Above 50% settlers arrive.')}`;
+      ${tip(({ humans: 'Below 35% families start to leave. Above 50% settlers arrive.', elves: 'Elves are slow to change their minds. Below 45% they begin to sail West, and never return. Above 55% others come out of the woods.', dwarves: 'Dwarves remember: ruins and raids weigh twice as long. Below 30% they leave. A full treasury and mood above 50% draw kin from other holds.', orcs: 'Above 50% orcs work and breed. Below 30% they fight each other and captives escape. Below 15% they rise up and burn.' } as Record<Race, string>)[s.race ?? 'humans'])}`;
   } else if (sheet === 'need') {
     const d = r.demand;
     const list: [string, string, number, string, string][] = [
@@ -602,8 +612,8 @@ function council(r: MonthReport): [string, string, string][] {
     : s.gold > 1500 && s.tithe > 6 ? `The coffers hold ${fmt(s.gold)} gold. We could lower the tithe and the people would thank you.`
     : `We take in ${signed(g.net)} gold a month. The treasury is steady.`]);
   const perYear = (r.food.farms * (1 + r.food.toolBonus) + r.food.millBonus) * 30 * r.food.soil * r.staffing * 10.2; // 3 months of each season
-  const ratio = s.people ? perYear / (s.people * 12) : 2;
-  const more = Math.max(1, Math.ceil((s.people * 12 - perYear) / (30 * Math.max(0.6, r.food.soil) * 10.2)));
+  const ratio = r.food.eaten ? perYear / (r.food.eaten * 12) : 2;
+  const more = Math.max(1, Math.ceil((r.food.eaten * 12 - perYear) / (30 * Math.max(0.6, r.food.soil) * 10.2)));
   out.push(['food', 'The Reeve', ratio < 1
     ? `Over a year our farms feed about ${pct(ratio)} of the town. We need ${more} more farmstead${more > 1 ? 's' : ''}, on good soil by the river.`
     : `Our farms grow enough for the whole year, with ${pct(ratio - 1)} to spare.${season(s) === 2 && s.stores < s.people * 3 ? ' But the granary is thin for winter.' : ''}`]);
@@ -631,9 +641,9 @@ function captainOn(t: Threat) {
   const d = defenceAt(s, t.x, t.y), need = t.size * 0.35, side = t.from ? sideOf(s.map, t.from.x, t.from.y) : 'far';
   const target = s.map.buildings.find((b) => b.x === t.x && b.y === t.y);
   const what = target ? BUILD[target.type].name.toLowerCase() : 'homes';
-  if (d.strength >= need) return `${t.size} ${t.kind} are coming from the ${side}. We have ${d.watch * 3 + d.towers * 6} fighters near the ${what}. That should be enough.`;
-  const more = Math.ceil((need - d.strength) / 3);
-  return `${t.size} ${t.kind} are coming from the ${side}, and only ${d.watch * 3 + d.towers * 6} of ours stand near the ${what}. Raise ${more} more Watch house${more > 1 ? 's' : ''} within reach of it.`;
+  if (d.strength >= need) return `${t.size} ${t.kind} are coming from the ${side}. We have ${d.fighters} fighters near the ${what}. That should be enough.`;
+  const more = Math.ceil((need - d.strength) / rules(s).watch);
+  return `${t.size} ${t.kind} are coming from the ${side}, and only ${d.fighters} of ours stand near the ${what}. Raise ${more} more Watch house${more > 1 ? 's' : ''} within reach of it.`;
 }
 
 let crierReport: number | null = null;
@@ -783,6 +793,7 @@ const mix = (a: number, b: number, t: number) => {
 /* ---------- the map ---------- */
 ($('#crest') as HTMLElement).style.backgroundImage = `url(art/${RACE}_art.jpg)`;
 $('#cityName').textContent = CITY;
+if (s.race && s.race !== 'humans') { $('[data-stat=mood]').setAttribute('aria-label', rules(s).spirit === 'fear' ? 'Fear' : 'Mood'); }
 let world: WorldView | null = null;
 applyLayout();
 setSpeed(s.speed);
