@@ -42,7 +42,7 @@ for (const [name, opts] of [
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto('http://localhost:4174/');
+  await page.goto(process.env.URL || 'http://localhost:4174/');
   await page.waitForSelector('#loading.done', { timeout: 60000 });
   await page.waitForTimeout(400);
   const touch = name === 'phone';
