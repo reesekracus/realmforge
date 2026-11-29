@@ -1,0 +1,9 @@
+// Cloudflare hosting for test builds: serves the built game in dist/ as static files.
+{
+  "name": "realmforge",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}
