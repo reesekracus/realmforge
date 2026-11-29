@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#17130F">
+  <meta name="description" content="Realmforge: found a city in a high-fantasy realm and grow it from hamlet to free city.">
+  <title>Realmforge</title>
+  <link rel="icon" href="art/humans_art.jpg">
+</head>
+<body>
+  <div id="app" data-race="humans">
+    <section class="screen" id="city">
+      <div id="mapHost"></div>
+      <div id="vignette"></div>
+      <div class="topstrip">
+        <div class="hud h1">
+          <button class="banner" id="bannerBtn"><i id="crest"></i><span><b id="cityName">Riverhold</b><span id="date">Hamlet · Spring, Year 1</span></span></button>
+          <button class="ibtn set" id="setBtn" aria-label="Settings"><svg class="i"><use href="#i-settings"/></svg></button>
+        </div>
+        <div class="hud h2 chipbar">
+          <button class="chip" data-stat="gold" aria-label="Treasury"><svg class="i"><use href="#i-coin"/></svg><span id="sGold">1,000</span></button>
+          <button class="chip" data-stat="people" aria-label="Population"><svg class="i"><use href="#i-people"/></svg><span id="sPeople">48</span></button>
+          <button class="chip" data-stat="food" aria-label="Food"><svg class="i"><use href="#i-food"/></svg><span id="sFood">100%</span></button>
+          <button class="chip" data-stat="mood" aria-label="Mood"><svg class="i"><use href="#i-mood"/></svg><span id="sMood">75%</span></button>
+        </div>
+      </div>
+      <button class="hud h3 need" id="needBtn" aria-label="What the city needs"><span>Need</span><span class="bars">
+        <span class="col"><span class="tr"><i style="background:#7FB069;height:70%"></i></span><svg class="i s"><use href="#i-home"/></svg></span>
+        <span class="col"><span class="tr"><i style="background:#E0B354;height:40%"></i></span><svg class="i s"><use href="#i-market"/></svg></span>
+        <span class="col"><span class="tr"><i style="background:#C9785A;height:25%"></i></span><svg class="i s"><use href="#i-hammer"/></svg></span></span></button>
+      <div class="hud h4"><button class="crier" id="crier"><span class="b"><svg class="i"><use href="#i-bell"/></svg></span><span style="flex:1"><small>Town crier</small><b>Welcome to Riverhold. Drag to look around.</b></span><span class="go"><svg class="i"><use href="#i-right"/></svg></span></button></div>
+
+      <div class="sheet" id="build" hidden>
+        <div class="grab"></div>
+        <div class="hd"><h3>Build</h3><span class="chip" style="height:40px;box-shadow:none"><svg class="i"><use href="#i-coin"/></svg><span id="bGold">1,000</span></span><button class="ibtn closeb" id="buildClose" aria-label="Close build menu"><svg class="i"><use href="#i-close"/></svg></button></div>
+        <div class="tabs" id="btabs"></div>
+        <div class="cards" id="bcards"></div>
+        <p class="hint kbdtip" style="padding:0 24px;margin:0">Keys: <span class="kbd">B</span> build <span class="kbd">WASD</span> move <span class="kbd">+ −</span> zoom</p>
+      </div>
+      <div class="toast" id="toast" hidden role="status"><span id="toastT"></span></div>
+      <div id="loading" role="status"><span>Painting the valley…</span><i><b id="loadBar"></b></i></div>
+
+      <nav class="dock" id="dock">
+        <button class="it" id="undoBtn"><span class="ibtn"><svg class="i"><use href="#i-undo"/></svg></span>Undo <span class="kbd">Ctrl Z</span></button>
+        <button class="it" id="ovlBtn"><span class="ibtn"><svg class="i"><use href="#i-layers"/></svg></span>Overlays</button>
+        <button class="it main" id="buildBtn"><span class="fab" id="fab"><svg class="i l"><use href="#i-hammer"/></svg></span><span id="buildL">Build</span></button>
+        <button class="it" id="councilBtn"><span class="ibtn"><svg class="i"><use href="#i-crown"/></svg></span>Council</button>
+        <button class="it" id="speedBtn"><span class="ibtn"><svg class="i"><use href="#i-pause"/></svg></span><span>Speed 1×</span> <span class="kbd">Space</span></button>
+      </nav>
+    </section>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
