@@ -317,8 +317,8 @@ function onTap(sx: number, sy: number, touch: boolean) {
 }
 
 /* ---------- time ---------- */
-/** One month at 1×: 16 seconds, so a year takes about three minutes. */
-const MONTH_MS = 16000;
+/** One month at 1×: 20 seconds, so a year takes about four minutes (in line with other city builders). */
+const MONTH_MS = 20000;
 let acc = 0, lastT = performance.now(), running = false;
 function frame(now: number) {
   const dt = Math.min(250, now - lastT); lastT = now;
