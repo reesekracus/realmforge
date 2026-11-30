@@ -20,6 +20,8 @@ export interface Tile {
 export type BuildingType =
   | 'keep' | 'cottage' | 'farm' | 'market' | 'smithy' | 'mill' | 'watch'
   | 'chapel' | 'tower' | 'shrine'
+  /** Homes and services: wells, greens, healers, inns, schools and granaries. */
+  | 'well' | 'green' | 'healer' | 'inn' | 'school' | 'granary'
   /** The dwarves' Deep: what they build, and what they find. */
   | 'mshaft' | 'mhall' | 'ore' | 'gems' | 'sdoor';
 
@@ -32,6 +34,8 @@ export interface Building {
   y: number;
   /** Burned by fire or raiders: stands as a ruin, doing nothing, until rebuilt or cleared. */
   ruin?: boolean;
+  /** Homes only: level 2 or 3, grown in place once the services they need are in reach. */
+  lvl?: 2 | 3;
 }
 
 export interface GameMap {

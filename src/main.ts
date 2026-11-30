@@ -5,10 +5,10 @@ import '@fontsource/cinzel/700.css';
 import '@fontsource/cormorant-garamond/500-italic.css';
 import './ui/style.css';
 import icons from './ui/icons.svg.html?raw';
-import { BUILD, CATEGORIES, Category, MINE, MUSHROOMS, TIERS, TRADE_FOOD, nextTier, tierOf, tierRank } from './game/catalog';
+import { BUILD, CATEGORIES, Category, UPGRADE_COST, bedsOf, MINE, MUSHROOMS, TIERS, TRADE_FOOD, nextTier, tierOf, tierRank } from './game/catalog';
 import { BuildingType, openDoor, tileAt } from './game/map';
-import { WARLORD, migrate, stepMonth, welcome } from './game/sim';
-import { FOES, INFO, foeName, voice } from './game/peoples';
+import { FEAST, WARLORD, feastBlock, feastCost, holdFeast, homeNeeds, migrate, stepMonth, welcome } from './game/sim';
+import { FOES, HOUSE_NAMES, INFO, foeName, voice } from './game/peoples';
 import { showRaceSelect, wearColours } from './race';
 import { REACH, coverage, fertility, inReach } from './game/reach';
 import { storyFor } from './game/stories';
@@ -261,7 +261,7 @@ function toast(text: string, action?: { label: string; run: () => void }) {
 interface Step { text: string; tab?: Category; tool?: Tool }
 const GUIDE: Step[] = [
   { text: 'Families need homes. Tap here, then place a cottage beside a road.', tab: 'homes', tool: 'cottage' },
-  { text: 'More mouths need more bread. Place a farmstead beside a road.', tab: 'homes', tool: 'farm' },
+  { text: 'More mouths need more bread. Place a farmstead beside a road.', tab: 'food', tool: 'farm' },
   { text: 'Now lay a road: choose Road and drag across the meadow.', tab: 'roads', tool: 'road' },
   { text: `${CITY} will grow by itself now. Tap gold, people, food or mood at the top to see why.` },
 ];
@@ -729,9 +729,13 @@ function renderSheet() {
       body = `<div class="story"><img class="ruinimg" src="art/humans_ruin.webp" alt=""><div><p class="fam" style="margin:0 0 4px">Burned, and standing empty.</p><p class="hint" style="margin:0">A ruin houses no one and does no work. Rebuilding costs half the price of new.</p></div></div>
         <div class="btnrow"><button class="btn pri" id="rebuildBtn"${s.gold < cost ? ' disabled' : ''}>Rebuild · ${cost} gold</button><button class="btn sec" id="demoBtn">Clear ruins</button></div>`;
     } else if (t.b >= 0) {
-      const b = m.buildings[t.b], d = D(b.type), st = storyFor(s, b);
+      const b = m.buildings[t.b], st = storyFor(s, b), lvl = b.lvl ?? 1;
+      const house = b.type === 'cottage' ? HOUSE_NAMES[RACE][lvl - 1] : '';
+      const d = house ? { ...D(b.type), name: house, homes: bedsOf(b), does: `Home for a family of up to ${bedsOf(b)}.` } : D(b.type);
       title = st.title;
       body = `<div class="story"><img src="${art(b.type)}" alt=""><div>${st.people ? `<p class="fam" style="margin:0 0 4px">${st.people}</p>` : ''}<p class="hint" style="margin:0">${st.people && st.title !== d.name ? d.name + '. ' : ''}${d.does}</p></div></div>
+        ${house ? homeLadder(b, lvl) : ''}
+        ${b.type === 'green' ? feastButton() : ''}
         <div class="lines">${st.lines.map((l) => `<p>${l}</p>`).join('')}</div>
         <dl class="kv">
           ${b.type === 'mshaft' ? `<dt>Mines</dt><dd>${(() => { const sm = m.buildings.find((o) => (o.type === 'ore' || o.type === 'gems') && Math.abs(o.x - b.x) + Math.abs(o.y - b.y) === 1); return sm ? `${D(sm.type).name.toLowerCase()}, ${MINE[sm.type as 'ore' | 'gems']} gold a month` : 'nothing: no seam beside it'; })()}</dd>` : ''}
@@ -798,6 +802,8 @@ function renderSheet() {
   wireLogin();
   const wl = document.getElementById('warlordBtn');
   if (wl) wl.onclick = summonWarlord;
+  const fb = document.getElementById('feastBtn');
+  if (fb) fb.onclick = () => { if (holdFeast(s)) { toast(RACE === 'orcs' ? 'The horde gorges itself' : 'The feast begins on the green'); fc = forecast(); hud(); save(); renderSheet(); } };
   const door = document.getElementById('doorBtn');
   if (door) door.onclick = () => {
     if (!door.dataset.armed) { door.dataset.armed = '1'; door.innerHTML = `${ico('alert', 'i s')}Tap again: it cannot be shut`; return; }
@@ -919,7 +925,10 @@ function goldRows(r: MonthReport) {
     + row(`${D('market').name} fees`, signed(g.fees), cls(g.fees))
     + (g.mines !== undefined ? row('Gold from the mines', signed(g.mines), cls(g.mines)) : '')
     + (g.trade ? row('Food bought from the lowlands', signed(-g.trade), 'dn') : '')
+    + (g.travellers ? row(`Travellers at the ${D('inn').name.toLowerCase()}s`, signed(g.travellers), cls(g.travellers)) : '')
+    + (g.upgrades ? row(`Homes growing (${r.grew})`, signed(-g.upgrades), 'dn') : '')
     + row('Building upkeep', signed(-g.upkeep), cls(-g.upkeep))
+    + (g.wages ? row(RACE === 'orcs' ? 'Feeding the warchief’s guard' : RACE === 'dwarves' ? 'Wages: lamplighters, carters, scribes' : 'Wages: clerks, carters, lamplighters', signed(-g.wages), 'dn') : '')
     + row('Road repairs', signed(-g.roads), cls(-g.roads))
     + (g.firewood ? row('Winter firewood', signed(-g.firewood), 'dn') : '')
     + row('Each month', signed(g.net), 'tot');
@@ -944,11 +953,14 @@ $('#councilBtn').onclick = () => openStat('council');
 function council(r: MonthReport): [string, string, string][] {
   const out: [string, string, string][] = [];
   const g = r.gold;
-  out.push(['coin', 'The Steward', g.net < 0
-    ? `We spend ${fmt(-g.net)} gold a month more than we take in. Raise the tithe a little, or build market stalls near the homes.`
-    : s.gold > 1500 && s.race === 'orcs' ? `The war chest holds ${fmt(s.gold)} gold. Keep the tribute high, and spend it on pits, larders and war posts.`
-    : s.gold > 1500 && s.tithe > 6 ? `The coffers hold ${fmt(s.gold)} gold. We could lower the tithe and the people would thank you.`
-    : `We take in ${signed(g.net)} gold a month. The treasury is steady.`]);
+  // A well-kept treasury holds one to two years of running costs.
+  const costs = g.upkeep + (g.wages ?? 0) + g.roads, months = costs ? s.gold / costs : 99;
+  out.push(['coin', 'The Steward', g.net < 0 && months < 12
+    ? `We spend ${fmt(-g.net)} gold a month more than we take in, and the treasury holds ${Math.max(0, Math.floor(months))} months of costs. Raise the tithe a little, or build market stalls near the homes.`
+    : months > 24 && s.race === 'orcs' ? `The war chest holds ${fmt(s.gold)} gold, more than two years of costs. Spend it on pits, larders and war posts.`
+    : months > 24 && s.tithe > 0 ? `The coffers hold ${fmt(s.gold)} gold, more than two years of costs. We could lower the tithe and the people would thank you.`
+    : months < 6 && g.net >= 0 ? `The treasury holds only ${Math.floor(months)} months of costs. A wise lord keeps a year or two in hand.`
+    : `We take in ${signed(g.net)} gold a month, and hold ${Math.floor(months)} months of costs. The treasury is steady.`]);
   const perYear = (r.food.farms * (1 + r.food.toolBonus) + r.food.millBonus) * 30 * r.food.soil * r.staffing * 10.2; // 3 months of each season
   const ratio = r.food.eaten ? perYear / (r.food.eaten * 12) : 2;
   const more = Math.max(1, Math.ceil((r.food.eaten * 12 - perYear) / (30 * Math.max(0.6, r.food.soil) * 10.2)));
@@ -1179,6 +1191,22 @@ function setLayer(l: 'surface' | 'deep') {
 if (s.deep) {
   $('#city').insertAdjacentHTML('beforeend', `<div class="layersw" id="layerSw" role="group" aria-label="Level"><button data-layer="surface" aria-pressed="true">${ico('home', 'i s')}Surface</button><button data-layer="deep" aria-pressed="false">${ico('pick', 'i s')}The Deep</button></div>`);
   $$('#layerSw button').forEach((b) => (b.onclick = () => setLayer(b.dataset.layer as 'surface' | 'deep')));
+}
+/** A home's sheet: what it needs to grow to the next level, ticked off where it has it. */
+function homeLadder(b: { x: number; y: number }, lvl: number) {
+  const names = HOUSE_NAMES[RACE];
+  if (lvl >= 3) return `<p class="hint" style="margin:0">${names[2]}: the finest home in ${CITY}. It pays the most tithe, and keeps its level while its needs stay in reach.</p>`;
+  const next = (lvl + 1) as 2 | 3, label: Record<string, string> = { well: D('well').name, market: D('market').name, chapel: D('chapel').name, inn: D('inn').name, school: D('school').name, town: `${CITY} a Town (500 people)` };
+  const needs = homeNeeds(s, b, 3).filter(([k]) => next === 3 || k === 'well' || k === 'market');
+  return `<div><div class="slab"><span>To grow into a ${names[next - 1].toLowerCase()}</span></div>
+    <ul class="needs">${needs.map(([k, ok]) => `<li class="${ok ? 'ok' : ''}">${ico(ok ? 'check' : 'close', 'i s')}${k === 'town' ? label[k] : `${label[k]} in reach`}</li>`).join('')}</ul>
+    <p class="hint" style="margin:4px 0 0">Room for ${[6, 9, 12][next - 1]}, and more tithe. It grows by itself for ${UPGRADE_COST[next]} gold once the town is full and content.</p></div>`;
+}
+/** The green's sheet: hold a feast once a year. */
+function feastButton() {
+  const why = feastBlock(s);
+  return `<button class="btn sec wide" id="feastBtn"${why ? ' disabled' : ''}>${ico('star', 'i s')}${why ?? `Hold a feast · ${feastCost(s)} gold`}</button>
+    <p class="hint" style="margin:4px 0 0">Lifts mood by ${FEAST.mood} for ${FEAST.months} months. One a year.</p>`;
 }
 /** Orcs: the Warlord walks the pits, and Fear follows him. */
 function summonWarlord() {

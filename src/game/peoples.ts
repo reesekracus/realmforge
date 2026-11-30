@@ -76,6 +76,12 @@ export const NAMES: Record<Race, Partial<Record<BuildingType | 'road', Named>>> 
     chapel: { name: 'Moon temple', desc: 'Starlight and song', does: 'Lifts the mood of homes within 11 tiles.' },
     tower: { name: 'Guard spire', desc: 'Archers on the high spires', does: 'Elven archers guard the borders. Count double against raids.' },
     shrine: { name: 'Moonwell', desc: 'Draws aether from the ley', does: 'Draws aether from the ley and calms homes within 7 tiles.' },
+    well: { name: 'Spring', desc: 'Clear water from the rock', does: 'Leaf-houses within 5 tiles are far less likely to catch fire, and a fire that starts there does not spread. Homes need one to grow to level 2.' },
+    green: { name: 'Glade of song', desc: 'Starlight, songs and feasts', does: 'Lifts the mood of homes within 6 tiles. Once a year the wood can hold a feast here.' },
+    healer: { name: 'Healing bower', desc: 'Herb-lore older than kingdoms', does: 'One in five deaths fewer among homes within 9 tiles, and half the cold deaths of a hard winter.' },
+    inn: { name: 'Guest-house', desc: 'Wine, beds and travellers', does: 'Travellers pay for beds and wine, and newcomers ask to settle twice as often. Homes need one in reach to grow to level 3.' },
+    school: { name: 'Hall of lore', desc: 'Old songs and older books', does: 'Craft halls and spring shrines within 9 tiles work 10% better. Homes need one in reach to grow to level 3.' },
+    granary: { name: 'Leaf-store', desc: 'Stores wrapped in leaves', does: 'Holds 400 more food, and halves what raiders steal or floods spoil from the stores.' },
   },
   dwarves: {
     cottage: { name: 'Stone house', desc: 'Houses one clan family', does: 'Home for a family of up to 6, cut into the rock.' },
@@ -88,6 +94,12 @@ export const NAMES: Record<Race, Partial<Record<BuildingType | 'road', Named>>> 
     chapel: { name: 'Ancestor hall', desc: 'The dead are remembered', does: 'Lifts the mood of homes within 11 tiles.' },
     tower: { name: 'Wall bastion', desc: 'Crossbows on the walls', does: 'Defends the walls. Count double against raids.' },
     shrine: { name: 'Rune stone', desc: 'Forge-fire and runes', does: 'Draws aether from the forge-fire and calms homes within 7 tiles.' },
+    well: { name: 'Cistern', desc: 'Snowmelt in carved stone', does: 'Stone houses within 5 tiles are far less likely to catch fire, and a fire that starts there does not spread. Homes need one to grow to level 2.' },
+    green: { name: 'Ale yard', desc: 'Tables, songs and feasts', does: 'Lifts the mood of homes within 6 tiles. Once a year the hold can hold a feast here.' },
+    healer: { name: 'Bonesetter', desc: 'Splints, poultices and grim jokes', does: 'One in five deaths fewer among homes within 9 tiles, and half the cold deaths of a hard winter.' },
+    inn: { name: 'Brewhall', desc: 'Dwarven ale, famous far and wide', does: 'Dwarves are much happier within 9 tiles, travellers pay for ale and beds, and newcomers ask to settle twice as often. More than one brewhall for every 150 dwarves starts brawls. Homes need one in reach to grow to level 3.' },
+    school: { name: 'Rune school', desc: 'Runes, reckoning and craft', does: 'Great forges and iron mills within 9 tiles work 10% better. Homes need one in reach to grow to level 3.' },
+    granary: { name: 'Larder-hold', desc: 'Cool stone vaults of food', does: 'Holds 400 more food, and halves what raiders steal or floods spoil from the stores.' },
   },
   orcs: {
     cottage: { name: 'Hut', desc: 'Packs in a brood', does: 'Home for a brood of up to 6.' },
@@ -100,7 +112,21 @@ export const NAMES: Record<Race, Partial<Record<BuildingType | 'road', Named>>> 
     chapel: { name: 'Fire idol', desc: 'Offerings to the master', does: 'Lifts the Fear of homes within 11 tiles.' },
     tower: { name: 'War tower', desc: 'Archers and raiders', does: 'Defends the walls, counts double against raids, and sends out raiding parties.' },
     shrine: { name: 'Blood altar', desc: 'Dark aether', does: 'Draws dark aether and keeps homes within 7 tiles cowed.' },
+    well: { name: 'Sump', desc: 'Black water in a pit', does: 'Huts within 5 tiles are far less likely to catch fire, and a fire that starts there does not spread. Homes need one to grow to level 2.' },
+    green: { name: 'Fighting ring', desc: 'Blood on the sand', does: 'The strong beat the weak for all to see: raises the Fear of homes within 6 tiles. Once a year the warchief can throw a feast here.' },
+    healer: { name: 'Shaman hut', desc: 'Bones, smoke and stitches', does: 'One in five deaths fewer among huts within 9 tiles, and half the cold deaths of a hard winter.' },
+    inn: { name: 'Captive pits', desc: 'Pens for the taken', does: 'Each pit holds 20 more captives, so raiding parties can take more. Captives fill jobs but never breed. Huts need one in reach to grow to level 3.' },
+    school: { name: 'Whelp pit', desc: 'Whelps learn to fight', does: 'War forges and slag pits within 9 tiles work 10% better. Huts need one in reach to grow to level 3.' },
+    granary: { name: 'Gut store', desc: 'Salted meat and worse', does: 'Holds 400 more food, and halves what raiders steal or floods spoil from the stores.' },
   },
+};
+
+/** A home's name at each level, as each race builds it. */
+export const HOUSE_NAMES: Record<Race, [string, string, string]> = {
+  humans: ['Cottage', 'Town house', 'Manor'],
+  elves: ['Leaf-house', 'Bough-house', 'Bough-hall'],
+  dwarves: ['Stone house', 'Clan house', 'Clan hall'],
+  orcs: ['Hut', 'Den', 'Brood hall'],
 };
 
 /** The threats as each race meets them: the bandits that trouble men are loggers to the elves. */
@@ -136,11 +162,11 @@ export function voice(race: Race, text: string, city = INFO[race].city): string 
   const swap = (from: string, to: string) => {
     out = out.replace(new RegExp(`\\b${from}`, 'g'), to).replace(new RegExp(`\\b${cap(from)}`, 'g'), cap(to));
   };
-  for (const [type, human] of [['watch', 'Watch house'], ['tower', 'Wall tower'], ['keep', 'Lord’s hall'], ['chapel', 'chapel'], ['market', 'market stall'], ['smithy', 'smithy'], ['mill', 'mill'], ['farm', 'farmstead'], ['cottage', 'cottage']] as const) {
+  for (const [type, human] of [['watch', 'Watch house'], ['tower', 'Wall tower'], ['keep', 'Lord’s hall'], ['chapel', 'chapel'], ['market', 'market stall'], ['smithy', 'smithy'], ['mill', 'mill'], ['farm', 'farmstead'], ['cottage', 'cottage'], ['granary', 'granary'], ['school', 'school']] as const) {
     const n = N[type]?.name;
     if (!n) continue;
-    out = out.replace(new RegExp(`${human}(s?)\\b`, 'g'), (_m, pl) => n + (pl ? 's' : ''))
-      .replace(new RegExp(`${cap(human)}(s?)\\b`, 'g'), (_m, pl) => n + (pl ? 's' : ''));
+    out = out.replace(new RegExp(`\\b${human}(s?)\\b`, 'g'), (_m, pl) => n + (pl ? 's' : ''))
+      .replace(new RegExp(`\\b${cap(human)}(s?)\\b`, 'g'), (_m, pl) => n + (pl ? 's' : ''));
   }
   swap('the Watch’s', `${I.guard}’`);
   swap('the Watch', I.guard);

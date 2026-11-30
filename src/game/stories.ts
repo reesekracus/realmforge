@@ -22,24 +22,24 @@ const FOLK: Record<Race, Folk> = {
     farm: 'farm the fields beside the house', age: [24, 22], born: 'A baby was born here this',
   },
   elves: {
-    she: ['Aelith', 'Ilmarë', 'Siriel', 'Nimloth', 'Lethiel', 'Elanor', 'Tirwen', 'Calenna', 'Mírien', 'Faelis', 'Lúthwen', 'Ithilde'],
-    he: ['Thalion', 'Caladir', 'Eriond', 'Galathir', 'Aerandir', 'Faelon', 'Lindor', 'Haldarion', 'Sorondil', 'Elrin', 'Maeglin', 'Tharael'],
-    kids: ['Nimeth', 'Lirë', 'Ellan', 'Silmë', 'Taurë', 'Faen', 'Ithil', 'Laerel'],
+    she: ['Aelith', 'Ilvarë', 'Siriel', 'Nimreth', 'Lethiel', 'Eloriel', 'Tirwen', 'Calenna', 'Mirethel', 'Faelis', 'Lunwen', 'Ithilde'],
+    he: ['Thalion', 'Caladir', 'Eriathal', 'Galathir', 'Aerandir', 'Faelon', 'Lindrel', 'Haldarion', 'Sorondil', 'Elrin', 'Maelir', 'Tharael'],
+    kids: ['Nimeth', 'Lirë', 'Ellan', 'Silmë', 'Taurë', 'Faen', 'Ithel', 'Laerel'],
     families: ['Silverbough', 'Moonleaf', 'Starwater', 'Ashenvale', 'Dawnsong', 'Mistglade', 'Willowmere', 'Nightbloom', 'Brightspring', 'Elmshade', 'Larkwind', 'Fernhollow'],
     trades: ['a silversmith', 'a harper', 'a bow-maker', 'a weaver of silk', 'tends the old trees', 'a lore-keeper', 'a healer', 'a star-watcher', 'a carver of white wood', 'a singer at the spring'],
     farm: 'tend the gardens below the boughs', age: [180, 1400], born: 'A child was born here this',
   },
   dwarves: {
     she: ['Brynja', 'Dagny', 'Hilda', 'Ragna', 'Thyra', 'Gudrun', 'Solveig', 'Ingrid', 'Ottilde', 'Berga'],
-    he: ['Borin', 'Durgan', 'Thrain', 'Hagal', 'Grimnar', 'Kili', 'Barik', 'Torvald', 'Ulfar', 'Dolgrim', 'Brokk', 'Halvar', 'Norri', 'Skaldi'],
-    kids: ['Brokki', 'Dagr', 'Fili', 'Hetta', 'Runa', 'Tordi', 'Gimra', 'Ottar'],
+    he: ['Borin', 'Durgan', 'Thragni', 'Hagal', 'Grimnar', 'Kolli', 'Barik', 'Torvald', 'Ulfar', 'Dolgrim', 'Brokk', 'Halvar', 'Narri', 'Skaldi'],
+    kids: ['Brokki', 'Dagr', 'Fenni', 'Hetta', 'Runa', 'Tordi', 'Gimra', 'Ottar'],
     families: ['Ironfist', 'Stonehelm', 'Deepdelver', 'Copperbeard', 'Hammerhand', 'Goldvein', 'Anvilborn', 'Flintbrow', 'Coalbeard', 'Granitebrow', 'Runecarver', 'Oakshield'],
     trades: ['a stone-cutter', 'a jeweller', 'a brewer', 'a miner', 'an axe-smith', 'a tunneller', 'a goatherd', 'a lamp-maker', 'a rune-carver', 'a mason'],
     farm: 'keep the goats and the barley terraces', age: [45, 120], born: 'A child was born to the clan this',
   },
   orcs: {
-    she: ['Ghasha', 'Urzog', 'Mog', 'Shagra', 'Yazga', 'Durba', 'Rakha', 'Grisha', 'Bolga', 'Ushna'],
-    he: ['Gorbag', 'Uzgash', 'Skarn', 'Grishak', 'Murzog', 'Lugdush', 'Bolg', 'Rukk', 'Snagra', 'Krogg', 'Ufthak', 'Gazmog'],
+    she: ['Ghasha', 'Urzog', 'Mog', 'Shazra', 'Yazga', 'Durba', 'Rakha', 'Grisha', 'Bolga', 'Ushna'],
+    he: ['Gorzak', 'Uzgash', 'Skarn', 'Krishak', 'Murzog', 'Lugrash', 'Bolk', 'Rukk', 'Snirk', 'Krogg', 'Ufrak', 'Gazmog'],
     kids: ['Snik', 'Grub', 'Muzz', 'Rat', 'Gob', 'Skab', 'Nob', 'Zug'],
     families: ['Skullsplitter', 'Blackfang', 'Ashmaw', 'Gutripper', 'Bonechewer', 'Ironhide', 'Redeye', 'Grimtusk', 'Muckfoot', 'Rotgut', 'Sootback', 'Bloodnail'],
     trades: ['a pit-digger', 'a slaver', 'a hook-maker', 'a bone-boiler', 'a tusk-filer', 'a scavenger', 'a wolf-feeder', 'a drummer', 'a tar-stirrer', 'a whip-hand'],
@@ -63,12 +63,13 @@ export function storyFor(s: GameState, b: Building): Story {
   const r = s.report, sn = SEASONS[season(s)].toLowerCase();
   const fed = r ? r.food.fed : 1, mood = s.mood;
   const lines: string[] = [];
+  const feasting = (s.feast ?? -1) > s.month;
   const feel = race === 'orcs'
     ? (mood > 85 ? 'They flinch at every shadow of the Black Tower.' : mood >= 50 ? 'They keep their heads down and work.' : mood >= 30 ? 'They mutter about the warchief when the overseers are far off.' : 'They sharpen their blades and eye their neighbours.')
     : mood >= 70 ? (race === 'elves' ? `They say ${I.city} is as fair as the woods of old.` : race === 'dwarves' ? `They say ${I.city} will stand a thousand years.` : `They say ${I.city} is a good place to raise a family.`)
     : mood >= 50 ? 'They are content, mostly.'
     : mood >= 35 ? 'There is grumbling at their table these days.'
-    : race === 'elves' ? 'They speak of the Grey Havens, and of sailing West.' : race === 'dwarves' ? 'They speak of other holds, where the stone is kinder.' : 'They talk of packing the cart and leaving.';
+    : race === 'elves' ? 'They speak of the white ships, and of sailing West.' : race === 'dwarves' ? 'They speak of other holds, where the stone is kinder.' : 'They talk of packing the cart and leaving.';
 
   if (b.type === 'cottage' || b.type === 'farm') {
     const full = r ? Math.min(1, s.people / Math.max(1, r.homes)) : 1;
@@ -87,6 +88,9 @@ export function storyFor(s: GameState, b: Building): Story {
     const market = s.map.buildings.find((o) => o.type === 'market' && inReach('market', o.x, o.y, b.x, b.y));
     const m = def(race, 'market').name.toLowerCase();
     lines.push(market ? `The ${m} is a short walk away.` : `It is a long walk to the ${m}, and ${she} complains of it.`);
+    const lv = b.type === 'cottage' ? b.lvl ?? 1 : 1;
+    if (lv === 3) lines.push(race === 'orcs' ? 'The biggest den on the street. Others keep clear of it.' : 'One of the finest homes in town, with glass in the windows.');
+    else if (lv === 2) lines.push(race === 'orcs' ? 'They have dug the den out wider and roofed it with hides.' : 'They have built on a second floor, and taken in kin.');
     lines.push(feel);
     return { title: I.family(family), people, lines };
   }
@@ -100,12 +104,18 @@ export function storyFor(s: GameState, b: Building): Story {
       market: `${keeper} runs the stalls. ${r && r.reach.trade < 0.75 ? 'Folk from the far homes rarely come.' : 'Trade is brisk.'}`,
       smithy: `${keeper} works the forge. Better tools mean better harvests.`, mill: `${keeper} grinds the grain of up to four farms.`,
       watch: `Sergeant ${keeper} walks the night watch.`, chapel: `Brother ${he} rings the bell at dawn.`, shrine: `${keeper} tends the stone and reads the ley.`, tower: `Archers keep the wall under ${keeper}.`,
+      well: `The women meet here with their buckets. ${she} hears all the news first.`, green: `${feasting ? 'Long tables, ale and fiddles: the feast is on.' : `The children play at knights here, and ${he} umpires the archery on holy days.`}`,
+      healer: `Mother ${she} knows every herb in the hedgerow, and sits up with the sick.`, inn: `${keeper} keeps the ale cold and the beds aired. ${r?.gold.travellers ? `Travellers paid ${r.gold.travellers} gold this month.` : 'The road is quiet.'}`,
+      school: `Master ${he} teaches letters and sums to the children of ${I.city}.`, granary: `${keeper} counts the sacks. ${s.stores > s.people * 3 ? 'The bins are full.' : 'There is room for more.'}`,
     },
     elves: {
       keep: `The Lady of the wood holds court beneath the moon. ${keeper} keeps her counsel.`,
       market: `${keeper} trades silk and silver under the pavilion. ${r && r.reach.trade < 0.75 ? 'Those who dwell far off seldom come.' : 'Songs and bargains mingle.'}`,
       smithy: `${keeper} works fine silver and steel. The smoke grieves the neighbours.`, mill: `${keeper} keeps the spring and blesses the gardens.`,
       watch: `Warden ${keeper} keeps watch from the spire.`, chapel: `${he} sings to the stars at dusk.`, shrine: `${keeper} draws moonlight from the well.`, tower: `${keeper}’s archers never miss.`,
+      well: `The water rises clear and cold between the roots. ${she} says it remembers the first spring of the world.`, green: `${feasting ? 'Lanterns in the branches and singing until dawn: the feast is on.' : `${he} plays the harp here at dusk, and the young dance.`}`,
+      healer: `${she} has healed wounds no mortal could, with song and leaf.`, inn: `${keeper} welcomes wanderers of every kind. ${r?.gold.travellers ? `Guests left ${r.gold.travellers} gold in thanks this month.` : 'No guests have come this month.'}`,
+      school: `${he} keeps the old books, and teaches the young the speech of trees.`, granary: `${keeper} keeps the honeycake and dried fruit under the leaves.`,
     },
     dwarves: {
       keep: `The lord of the hold sits at the Mountain gate. ${keeper} keeps the ledgers, and the grudges.`,
@@ -113,12 +123,18 @@ export function storyFor(s: GameState, b: Building): Story {
       smithy: `${keeper} has not let the forge go cold in forty years.`, mill: `${keeper} keeps the great wheel turning.`,
       watch: `Captain ${keeper} keeps the axes sharp.`, chapel: `${keeper} reads the names of the ancestors.`, shrine: `${keeper} cuts runes into the stone.`, tower: `Crossbows on the wall under ${keeper}.`,
       mshaft: `${keeper} leads the miners down the shaft.`, mhall: `${keeper} tends the glowcaps in the dark.`,
+      well: `Deep pipes bring the snowmelt down from the peaks. ${keeper} checks the seals each spring.`, green: `${feasting ? 'Barrels broached and songs of gold: the feast is on.' : `Axe-throwing and stone-lifting in the yard, with ${he} keeping score.`}`,
+      healer: `${keeper} sets bones that a rockfall broke, and stitches what an axe cut.`, inn: `${keeper} brews the darkest ale in the hold. ${r?.mood.some(([l]) => l.startsWith('Brawls')) ? 'There was a brawl again last night.' : 'Song shakes the rafters.'}`,
+      school: `${he} teaches the young runes, reckoning, and the long list of grudges.`, granary: `${keeper} keeps the cheese, the barley and the salted goat.`,
     },
     orcs: {
       keep: `The warchief broods in the Black Tower. ${keeper} carries out his orders, and the bodies.`,
       market: `${keeper} takes a cut of every swap. ${r && r.reach.trade < 0.75 ? 'The far warrens trade among themselves.' : 'Loot changes hands, and knives come out.'}`,
       smithy: `${keeper} hammers out hooks and blades.`, mill: `${keeper} stirs the slag and the bones.`,
       watch: `Overseer ${keeper} keeps the whip busy.`, chapel: `${keeper} feeds the fire to the master’s glory.`, shrine: `${keeper} keeps the altar wet.`, tower: `${keeper}’s archers watch the wastes.`,
+      well: `A foul black sump. ${keeper} beats anyone who spits in it.`, green: `${feasting ? 'Roasting pits and drums: the horde gorges itself.' : `${he} sets the captives fighting, and the horde howls for blood.`}`,
+      healer: `The shaman ${keeper} burns bones and mutters. Some of the wounded live.`, inn: `${keeper} keeps the pens. ${s.captives ? `${s.captives} captives toil for the horde.` : 'The pens are empty.'}`,
+      school: `${keeper} whips the whelps into shape. Only the strong come out.`, granary: `${keeper} guards the gut store with a cleaver.`,
     },
   };
   lines.push(BY[race][b.type] ?? d.does, busy);

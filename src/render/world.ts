@@ -21,6 +21,7 @@ async function tex(src: string, fallback?: string): Promise<Texture> {
 /** Footprint width of each building in tiles, matched to the painted art. */
 const WIDTH: Record<BuildingType, number> = {
   cottage: 1, farm: 1.15, market: 1, smithy: 1.1, mill: 1.15, watch: 0.9, keep: 1.7, chapel: 1.2, tower: 1.1, shrine: 1.1,
+  well: 0.6, green: 1.1, healer: 1, inn: 1.1, school: 1.1, granary: 1,
   mshaft: 1.15, mhall: 1.1, ore: 0.95, gems: 0.9, sdoor: 0.9,
 };
 
@@ -54,6 +55,11 @@ export class WorldView {
   private ready = false;
   private tex!: GroundTextures;
   private bt: Partial<Record<BuildingType, Texture>> = {};
+  /** Grown homes and the lord's hall as the town rises: art by name, null where a race has none yet. */
+  private vt = new Map<string, Texture | null>();
+  /** The lord's hall grows with the town: 1 to a town, 2 to a city, 3 from then on. */
+  private hallLevel = 1;
+  private levelsKey = '';
   /** Tree textures for each season: [season][variant]. */
   private trees: Texture[][] = [];
   private season = 0;
@@ -320,7 +326,8 @@ export class WorldView {
     for (const b of this.map.buildings) {
       // In the Deep, what lies in unseen rock stays hidden.
       if (this.o.paint === 'deep' && !this.map.tiles[b.y * this.map.size + b.x].lit) continue;
-      const tx = b.ruin ? this.ruinTex : b.type === 'mill' && this.millHollow ? this.millHollow : this.bt[b.type];
+      const lvl = b.type === 'cottage' ? b.lvl ?? 1 : b.type === 'keep' ? this.hallLevel : 1;
+      const tx = b.ruin ? this.ruinTex : b.type === 'mill' && this.millHollow ? this.millHollow : (lvl > 1 && this.variant(`${b.type === 'keep' ? 'keep' : 'cottage'}${lvl}`)) || this.bt[b.type];
       if (!tx) continue;
       const [sh, sp] = this.buildingSprite(b.ruin ? 'cottage' : b.type, tx, b.x, b.y);
       if (this.season === 3) sp.tint = 0xe4ebf3;
@@ -341,7 +348,22 @@ export class WorldView {
   }
 
   /** The townsfolk follow the town: how many live here and the season. */
-  setTown(people: number, season: number) { this.walkers?.setTown(this.map, people, season); }
+  setTown(people: number, season: number) {
+    this.walkers?.setTown(this.map, people, season);
+    // Homes that grew or slipped back, and the lord's hall rising with the town, are redrawn.
+    this.hallLevel = people >= 1500 ? 3 : people >= 500 ? 2 : 1;
+    const key = this.hallLevel + this.map.buildings.map((b) => (b.type === 'cottage' ? b.lvl ?? 1 : '')).join('');
+    if (key !== this.levelsKey && this.ready) { this.levelsKey = key; this.syncBuildings(); }
+  }
+
+  /** The art for a grown home or hall, loaded the first time it is needed. Null until it is there. */
+  private variant(name: string): Texture | null {
+    const hit = this.vt.get(name);
+    if (hit !== undefined) return hit;
+    this.vt.set(name, null);
+    tex(`${this.o.race}_b_${name}.webp`).then((t) => { this.vt.set(name, t); this.syncBuildings(); }).catch(() => {});
+    return null;
+  }
 
   /** Who is walking under a point on the screen: the building they live in. */
   walkerAt(sx: number, sy: number) {

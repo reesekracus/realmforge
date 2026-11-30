@@ -51,6 +51,9 @@ export interface GameState {
   offer?: { race: Race; n: number; until: number } | null;
   /** The month the last band asked, for spacing them out. */
   asked?: number;
+  /** A feast on the green lifts mood until this month; the month the last one was held. */
+  feast?: number;
+  feasted?: number;
 }
 
 export interface News { m: number; text: string; x?: number; y?: number; kind?: '' | 'danger' | 'omen' }
@@ -58,7 +61,9 @@ export interface News { m: number; text: string; x?: number; y?: number; kind?: 
 export interface MonthReport {
   homes: number; workers: number; jobs: number; staffing: number;
   food: { grown: number; eaten: number; fed: number; farms: number; soil: number; millBonus: number; toolBonus: number; season: number; mushrooms?: number; bought?: number };
-  gold: { tithe: number; fees: number; upkeep: number; roads: number; firewood: number; net: number; mines?: number; trade?: number };
+  gold: { tithe: number; fees: number; upkeep: number; wages?: number; roads: number; firewood: number; net: number; mines?: number; trade?: number; travellers?: number; upgrades?: number };
+  /** Homes at levels 1, 2 and 3, and how many grew or slipped back this month. */
+  levels?: [number, number, number]; grew?: number; slipped?: number;
   people: { births: number; settlers: number; deaths: number; leaving: number; grownUp: number; kids: number; adults: number; elders: number; families: number; cold?: number; captives?: number; taken?: number; escaped?: number; revolt?: [number, number] | null };
   /** Share of homes within reach of a market, the Watch, and a chapel or shrine. */
   reach: { trade: number; safety: number; faith: number };
