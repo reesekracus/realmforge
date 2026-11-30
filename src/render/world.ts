@@ -178,7 +178,7 @@ export class WorldView {
         tex(`${race}_raiders.webp`, 'humans_raiders.webp'), tex(`${race}_camp.webp`, 'humans_camp.webp'), tex(`${race}_ruin.webp`, 'humans_ruin.webp'),
       ]);
       this.ruinTex = ruin;
-      this.walkers = new Walkers(this.objects, { folk: Object.fromEntries(FOLK.map((k, i) => [k, folk[i]])) as Record<FolkKind, Texture>, wolves, band, camp, shadow: this.shadow });
+      this.walkers = new Walkers(this.objects, { folk: Object.fromEntries(FOLK.map((k, i) => [k, folk[i]])) as Record<FolkKind, Texture>, wolves, band, camp, shadow: this.shadow, scale: ({ humans: 1, elves: 1.08, dwarves: 0.8, orcs: 1.04 } as Record<string, number>)[race] ?? 1 });
     }
     const rest = (Object.keys(WIDTH) as BuildingType[]).filter((t) => !this.bt[t] && (deep ? !!DEEP_ART[t] : !DEEP_ART[t]));
     Promise.all(rest.map(loadB)).then(() => (this.dirty = true)).catch((e) => console.error(e));

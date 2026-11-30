@@ -16,7 +16,7 @@ export const FOLK: FolkKind[] = ['farmer', 'woman', 'merchant', 'smith', 'watch'
 /** Height of each figure on the map, in world pixels (a cottage is 64 wide). */
 const HEIGHT: Record<FolkKind, number> = { farmer: 21, woman: 19, merchant: 20.5, smith: 21, watch: 23.5, child: 13.5 };
 
-export interface FolkArt { folk: Record<FolkKind, Texture>; wolves: Texture[]; band: Texture; camp: Texture; shadow: Texture }
+export interface FolkArt { folk: Record<FolkKind, Texture>; wolves: Texture[]; band: Texture; camp: Texture; shadow: Texture; /** Race height: dwarves are short, elves tall. */ scale?: number }
 
 interface Walker {
   sp: Sprite; sh: Sprite; kind: FolkKind; h: number;
@@ -87,7 +87,7 @@ export class Walkers {
 
   private spawn(kind: FolkKind, home: Building, work: Building | null, i: number) {
     const tex = this.art.folk[kind];
-    const h = HEIGHT[kind] * (0.94 + hash(i, 3) * 0.12);
+    const h = HEIGHT[kind] * (this.art.scale ?? 1) * (0.94 + hash(i, 3) * 0.12);
     const sp = new Sprite({ texture: tex, anchor: { x: 0.5, y: 1 }, cullable: true });
     sp.scale.set(h / tex.height);
     const sh = new Sprite({ texture: this.art.shadow, anchor: 0.5, alpha: 0.5, cullable: true });
