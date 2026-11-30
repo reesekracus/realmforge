@@ -367,3 +367,55 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;user-
 @media (max-height:700px){#app:not(.browser) #login .hero{height:34%;padding-top:28px}#app:not(.browser) #login .panel{max-height:78%;gap:12px}}
 .slot div span.tag2{display:inline-block;margin:0 0 0 8px;vertical-align:2px}
 .card .hint{color:#6f604a}
+/* ---------- race select ---------- */
+#race{background:linear-gradient(180deg,var(--deep),color-mix(in srgb,var(--deep) 60%,#000));transition:background .4s;z-index:40;overflow:hidden}
+#race .bgart{position:absolute;inset:-40px;background-size:cover;background-position:center;filter:blur(28px) saturate(1.1);opacity:.32;transition:background-image .4s}
+#race .topbar{position:relative;z-index:1;display:flex;align-items:center;gap:12px;padding:calc(16px + env(safe-area-inset-top)) 16px 0}
+#race .body{position:absolute;z-index:1;left:0;right:0;bottom:0;top:72px;padding:0 24px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px;justify-content:flex-end}
+.round{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:rgba(23,19,15,.55)}
+.pill{padding:8px 14px;border-radius:20px;background:rgba(23,19,15,.55)}
+.frame{border:2px solid color-mix(in srgb,var(--glow) 65%,#000);border-radius:14px;overflow:hidden;box-shadow:0 0 0 4px rgba(0,0,0,.35),0 10px 24px rgba(0,0,0,.45);background:#000}
+.frame img{display:block;width:100%;height:100%;object-fit:cover}
+.rtag{font:700 15px "Cinzel";letter-spacing:.2em;text-transform:uppercase;color:var(--glow)}
+.rname{font:700 30px/1.15 "Cinzel",serif;letter-spacing:.02em;margin:0;text-shadow:0 2px 10px rgba(0,0,0,.5)}
+.legend{font:500 italic 19.5px/1.35 "Cormorant Garamond",serif;border-left:3px solid var(--glow);padding-left:14px;margin:0;color:var(--parch)}
+.traits{display:flex;flex-wrap:wrap;gap:8px}
+.trait{display:inline-flex;align-items:center;gap:6px;padding:6px 12px 6px 10px;border-radius:16px;background:rgba(23,19,15,.5);border:1px solid color-mix(in srgb,var(--glow) 55%,transparent);font-size:14px}
+.trait .i{color:var(--glow)}
+.trait.bad{border-color:#E07A5F}.trait.bad .i{color:var(--dangerL)}
+.terrain{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--parchD)}
+.crests{display:flex;justify-content:space-between}
+.crest{display:flex;flex-direction:column;align-items:center;gap:6px;width:76px;min-height:48px;font-size:14px;color:var(--parchD)}
+.crest i{width:56px;height:56px;border-radius:50%;background-size:cover;background-position:center 25%;outline:1.5px solid rgba(243,233,210,.25);outline-offset:2px;opacity:.7}
+.crest[aria-pressed=true]{color:var(--parch);font-weight:700}
+.crest[aria-pressed=true] i{outline:3px solid var(--glow);opacity:1}
+.rcards{display:none}
+.rcard{text-align:left;background:rgba(23,19,15,.45);border:1px solid rgba(243,233,210,.12);border-radius:16px;padding:10px 10px 14px;display:flex;flex-direction:column;gap:10px;transition:transform .2s}
+.rcard .frame{aspect-ratio:3/4}
+.rcard .frame img{object-position:center 30%}
+.rcard b{font:700 19px "Cinzel";padding:0 4px}
+.rcard span{font-size:14px;color:var(--parchD);padding:0 4px}
+.rcard[aria-pressed=true]{background:rgba(23,19,15,.7);border:2px solid var(--glow);transform:translateY(-4px)}
+.rdetail{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:40px;align-items:start}
+.rdetail>div{display:flex;flex-direction:column;gap:14px}
+#app:not(.browser) .rdetail{display:contents}
+#app:not(.browser) .rdetail>div{display:contents}
+#app:not(.browser) #race .bgart{inset:0;bottom:34%;filter:none;opacity:1;background-position:center 20%;-webkit-mask-image:linear-gradient(180deg,#000 45%,transparent);mask-image:linear-gradient(180deg,#000 45%,transparent)}
+#app:not(.browser) .rname{font-size:27px}
+#app:not(.browser) .legend{font-size:18px}
+#app.browser #race .topbar{padding:24px 40px 0}
+#app.browser #race .body{top:88px;padding:8px max(40px,calc((100% - 1280px)/2)) 40px;justify-content:center;gap:28px;overflow:auto}
+#app.browser .rcards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+#app.browser .crests{display:none}
+#app.browser .legend{font-size:23px}
+@media (max-height:700px){#app:not(.browser) .legend{font-size:16px}#app:not(.browser) #race .body{gap:10px}}
+/* ---------- the Deep, Fear, newcomers ---------- */
+.layersw{position:absolute;z-index:6;display:flex;gap:2px;background:rgba(23,19,15,.85);border:1px solid var(--line);border-radius:24px;padding:3px}
+.layersw button{height:42px;padding:0 14px;border-radius:20px;display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:14px;color:var(--parchD)}
+.layersw button[aria-pressed=true]{background:var(--acc);color:var(--btnInk)}
+#app:not(.browser) .layersw{right:12px;bottom:calc(112px + env(safe-area-inset-bottom))}
+#app.browser .layersw{left:356px;bottom:28px}
+.band{display:flex;gap:4px;margin-top:6px}
+.band span{flex:1;text-align:center;font-size:12px;font-weight:700;padding:4px 0;border-radius:6px;background:#1d1712;color:var(--muted)}
+.band span.on{background:var(--acc);color:var(--btnInk)}
+.card .kinart{width:96px;height:96px;border-radius:50%;background-size:cover;background-position:center 25%;outline:3px solid var(--gold);outline-offset:2px}

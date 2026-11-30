@@ -45,6 +45,9 @@ for (const [name, opts] of [
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(process.env.URL || 'http://localhost:4174/');
+  // A first launch asks which people to found; these checks play the humans.
+  await page.waitForSelector('#race', { timeout: 20000 });
+  await page.click('#rGo');
   await page.waitForSelector('#loading.done', { timeout: 60000 });
   await page.waitForTimeout(400);
   const touch = name === 'phone';

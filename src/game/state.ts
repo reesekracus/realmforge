@@ -2,6 +2,7 @@ import { BUILD, CLEAR_COST, def, tierOf, tierRank } from './catalog';
 import { Building, BuildingType, GameMap, Tile, generateDeep, generateMap, reveal, tileAt } from './map';
 import { ThreatState, newThreats } from './threats';
 import { Race, RULES } from './races';
+import { INFO } from './peoples';
 
 export type Tool = BuildingType | 'road';
 
@@ -32,6 +33,8 @@ export interface GameState {
   threats?: ThreatState;
   /** The people who founded the realm. Older saves are human. */
   race?: Race;
+  /** The city's name. Older saves are Riverhold. */
+  city?: string;
   /** Orcs only: captives who work and eat but do not breed. Not counted in people. */
   captives?: number;
   /** Forest tiles cleared for building since the founding (elves mourn them). */
@@ -69,7 +72,7 @@ export function newGame(seed = 7, race: Race = 'humans'): GameState {
   const st = RULES[race].start;
   return {
     version: 1, map, gold: 1000, people: st.people, kids: st.kids, elders: st.elders, stores: 260, mood: 70, tithe: 10, month: 0, speed: 1, paused: false, guide: 0, report: null, threats: newThreats(),
-    race, ...(race === 'orcs' ? { captives: 0 } : {}), felled: 0,
+    race, city: INFO[race].city, ...(race === 'orcs' ? { captives: 0 } : {}), felled: 0,
     ...(race === 'dwarves' ? { deep: generateDeep(seed, map.size, keep) } : {}),
   };
 }

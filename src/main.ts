@@ -5,18 +5,20 @@ import '@fontsource/cinzel/700.css';
 import '@fontsource/cormorant-garamond/500-italic.css';
 import './ui/style.css';
 import icons from './ui/icons.svg.html?raw';
-import { BUILD, CATEGORIES, Category, TIERS, nextTier, tierOf, tierRank } from './game/catalog';
-import { BuildingType, tileAt } from './game/map';
-import { migrate, stepMonth } from './game/sim';
+import { BUILD, CATEGORIES, Category, MINE, MUSHROOMS, TIERS, TRADE_FOOD, nextTier, tierOf, tierRank } from './game/catalog';
+import { BuildingType, openDoor, tileAt } from './game/map';
+import { WARLORD, migrate, stepMonth, welcome } from './game/sim';
+import { FOES, INFO, foeName, voice } from './game/peoples';
+import { showRaceSelect, wearColours } from './race';
 import { REACH, coverage, fertility, inReach } from './game/reach';
 import { storyFor } from './game/stories';
 import {
-  Change, GameState, MonthReport, SEASONS, Tool, UndoStep, costAt, demolish, newGame, placeBuilding, placeRoad,
+  Change, GameState, MonthReport, SEASONS, Tool, UndoStep, costAt, defOf, demolish, inDeep, mapOf, newGame, placeBuilding, placeRoad,
   rebuild, rebuildCost, refund, roadPath, season, undoLast, whyNot, year,
 } from './game/state';
 import { DANGER, LEVELS, RAIDS, Threat, ThreatEvent, ThreatKind, ThreatLevel, defenceAt, reportOf, sideOf, stepThreats } from './game/threats';
 import { RAID } from './render/walkers';
-import { RACES, RULES, Race, rules } from './game/races';
+import { INFIGHTING, RACES, RULES, Race, TERROR, rules } from './game/races';
 import { PathMark, WorldView } from './render/world';
 import { Rectangle } from 'pixi.js';
 import {
@@ -34,17 +36,69 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 document.body.insertAdjacentHTML('afterbegin', icons);
 const app = $('#app');
-const RACE = 'humans';
-const CITY = 'Riverhold';
 
 /* ---------- the realm, saved on this device ---------- */
-/** A realm of another race can be tried with ?race=dwarves (elves, orcs); it keeps its own save. Race select arrives with the races milestone. */
-const ASKED = new URLSearchParams(location.search).get('race') as Race | null;
-const START_RACE: Race = ASKED && RACES.includes(ASKED) ? ASKED : 'humans';
+/** Each race keeps one city in play on this device; the pointer says which one opens. */
 const saveKeyFor = (r: Race) => 'realmforge.save.v1' + (r === 'humans' ? '' : '.' + r);
-const SAVE_KEY = saveKeyFor(START_RACE);
+const POINTER = 'realmforge.race', FOUND = 'realmforge.found', SEED = 'realmforge.seed';
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* blocked */ } },
+  del: (k: string) => { try { localStorage.removeItem(k); } catch { /* blocked */ } },
+};
+const isRace = (r: string | null): r is Race => !!r && (RACES as string[]).includes(r);
+/** ?race=dwarves opens (or founds) that race's city: for tests and links. */
+const ASKED = new URLSearchParams(location.search).get('race');
+/** The way this page was opened: a login made here, so the new realm is announced once it is drawn. */
+let joined: 'created' | 'signed-in' | null = null;
+const metaFor = (o: GameState, race: Race, label?: string): SlotMeta => ({ city: o.city ?? INFO[race].city, race, season: season(o), year: year(o), people: o.people, tier: tierOf(o.people), device: deviceName(), saved: Date.now(), ...(label ? { label } : {}) });
+
+/** Keeps a race's city in play safe in Saves and frees its place, so a new realm of that race can be founded. */
+async function retire(r: Race) {
+  const key = saveKeyFor(r), old = store.get(key), sy = new Sync(r, key);
+  if (old && sy.st.dirty) local.put(sy.st.slot, { rev: sy.st.rev, updated: Date.now(), pending: true, meta: metaFor(JSON.parse(old) as GameState, r, sy.st.label) }, await pack(old));
+  store.del(key);
+  // The first city of a race keeps the autosave slot; a new realm after it gets a slot of its own.
+  if (old) { sy.switchTo(newSlotId(), 0); sy.touch(); }
+}
+/** A device signing in for the first time opens the newest city in the archive. */
+async function adoptNewest(): Promise<Race | null> {
+  try {
+    const { rows } = await allSaves();
+    const row = rows.filter((r) => !r.pending).sort((a, b) => b.updated - a.updated)[0];
+    if (!row) return null;
+    const { json, rev } = await fetchSave(row), race = row.meta.race ?? 'humans';
+    store.set(saveKeyFor(race), json);
+    new Sync(race, saveKeyFor(race)).switchTo(row.slot, rev, row.meta.label);
+    return race;
+  } catch { return null; }
+}
+/** First launch, or "Start a new realm": the login if there is none, then the race screen. */
+async function chooseRealm(current: Race | null): Promise<Race> {
+  const fresh = !!store.get(FOUND);
+  store.del(FOUND);
+  $('#loading').hidden = true;
+  if (!current && !account() && !localOnly()) {
+    const r = await showLogin();
+    if (r === 'created' || r === 'signed-in') joined = r;
+    if (r === 'signed-in') { const got = await adoptNewest(); if (got) { $('#loading').hidden = false; return got; } }
+  }
+  const pick = await showRaceSelect({ back: fresh && current ? `Back to ${INFO[current].city}` : undefined, start: current ?? 'humans' });
+  $('#loading').hidden = false;
+  if (!pick) return current!;
+  await retire(pick);
+  store.set(SEED, String(1 + Math.floor(Math.random() * 999983)));
+  return pick;
+}
+let START_RACE: Race | null = isRace(ASKED) ? ASKED : isRace(store.get(POINTER)) ? (store.get(POINTER) as Race) : store.get(saveKeyFor('humans')) ? 'humans' : null;
+wearColours(START_RACE ?? 'humans');
+if (!START_RACE || store.get(FOUND)) START_RACE = await chooseRealm(START_RACE);
+const RACE: Race = START_RACE;
+store.set(POINTER, RACE);
+wearColours(RACE);
+const SAVE_KEY = saveKeyFor(RACE);
 /** Copies the city to the cloud; it always saves on this device first. */
-const sync = new Sync(START_RACE, SAVE_KEY);
+const sync = new Sync(RACE, SAVE_KEY);
 const hadCity = (() => { try { return !!localStorage.getItem(SAVE_KEY); } catch { return false; } })();
 // A newer copy of this city from another device is loaded before the game starts, when nothing here would be lost.
 const booted = await sync.boot(hadCity);
@@ -53,18 +107,27 @@ function loadGame(): { s: GameState; resumed: boolean } {
     const j = localStorage.getItem(SAVE_KEY);
     if (j) { const s = JSON.parse(j) as GameState; if (s?.version === 1 && s.map?.tiles?.length === s.map.size * s.map.size) return { s, resumed: true }; }
   } catch { /* private mode or a damaged save: start fresh */ }
-  return { s: newGame(7, START_RACE), resumed: false };
+  // A new realm gets a fresh land; the very first human realm keeps the valley every player starts in.
+  const seed = Number(store.get(SEED)) || 7;
+  store.del(SEED);
+  return { s: newGame(seed, RACE), resumed: false };
 }
 const loaded = loadGame();
 const s = loaded.s;
 migrate(s);
+s.layer = 'surface';
+const CITY = s.city ?? INFO[RACE].city;
+/** Says a line in this race's voice: the Watch is the Wardens to elves, bandits are goblins to dwarves. */
+const V = (t: string) => voice(RACE, t, CITY);
+/** A building as this realm calls it, on the level in view. */
+const D = (k: Tool) => defOf(s, k);
 const news = (s.log ??= []);
 s.paused = false;
 const undo: UndoStep[] = [];
 /** Set when this page is about to load another city, so the old one is not saved over it. */
 let leaving = false;
 /** The city itself, leaving out the crier's record and the speed: only real changes need to reach the other devices. */
-const essence = () => JSON.stringify(s, (k, v) => (k === 'log' || k === 'paused' || k === 'speed' || k === 'guide' ? undefined : v));
+const essence = () => JSON.stringify(s, (k, v) => (k === 'log' || k === 'paused' || k === 'speed' || k === 'guide' || k === 'layer' ? undefined : v));
 let lastSaved = JSON.stringify(s), lastEssence = essence();
 if (booted === 'adopted') sync.markSent(fingerprint(lastEssence));
 function save() {
@@ -86,10 +149,10 @@ addEventListener('pagehide', save);
 let thumb = '', thumbAt = 0;
 /** A small painting of the town for the Saves list, taken from the map as it is now. */
 function captureThumb(force = false) {
-  if (!world || (!force && Date.now() - thumbAt < 60000)) return;
+  if (!land || inDeep(s) || (!force && Date.now() - thumbAt < 60000)) return;
   try {
-    const r = world.app.renderer, W = r.screen.width, H = r.screen.height;
-    const c = r.extract.canvas({ target: world.app.stage, resolution: 0.35, frame: new Rectangle(0, 0, W, H) }) as HTMLCanvasElement;
+    const r = land.app.renderer, W = r.screen.width, H = r.screen.height;
+    const c = r.extract.canvas({ target: land.app.stage, resolution: 0.35, frame: new Rectangle(0, 0, W, H) }) as HTMLCanvasElement;
     const t = document.createElement('canvas'); t.width = 192; t.height = 120;
     const k = Math.max(192 / c.width, 120 / c.height), ctx = t.getContext('2d')!;
     ctx.drawImage(c, (192 - c.width * k) / 2, (120 - c.height * k) / 2, c.width * k, c.height * k);
@@ -99,13 +162,14 @@ function captureThumb(force = false) {
 }
 function metaOf(): SlotMeta {
   captureThumb();
-  return { city: CITY, race: s.race ?? 'humans', season: season(s), year: year(s), people: s.people, tier: tierOf(s.people), device: deviceName(), saved: Date.now(), ...(thumb ? { thumb } : {}) };
+  return { city: CITY, race: RACE, season: season(s), year: year(s), people: s.people, tier: tierOf(s.people), device: deviceName(), saved: Date.now(), ...(thumb ? { thumb } : {}) };
 }
 function snapshot() { return { json: JSON.stringify(s), meta: metaOf(), print: fingerprint(essence()) }; }
 /** Leaves for another city (already written to its key), without saving this one over it. */
 function goTo(race: Race) {
   leaving = true;
-  location.href = location.pathname + (race === 'humans' ? '' : `?race=${race}`);
+  store.set(POINTER, race);
+  location.href = location.pathname;
 }
 /** Before leaving this city: make sure its latest changes are safe, in the cloud or kept on this device. */
 async function secureCity() {
@@ -131,7 +195,7 @@ function showClash(c: Clash) {
   sc.hidden = false;
   $('#syncNew').onclick = async () => {
     $('#syncNew').textContent = 'Loading…';
-    if (await sync.loadNewer()) { goTo(START_RACE); return; }
+    if (await sync.loadNewer()) { goTo(RACE); return; }
     $('#syncNew').textContent = "Can't reach the archive. Try again";
   };
   $('#syncKeep').onclick = () => {
@@ -151,7 +215,7 @@ async function askLogin(canClose = false, mode?: 'create' | 'signin') {
   const r = await showLogin({ canClose, mode });
   if (r === 'created' || r === 'signed-in') {
     const b = await sync.boot(hadCity || s.month > 0 || undo.length > 0);
-    if (b === 'adopted') { goTo(START_RACE); return; }
+    if (b === 'adopted') { goTo(RACE); return; }
     if (b === 'clash' && sync.clash) showClash(sync.clash);
     else { save(); void sync.push(snapshot); }
     toast(r === 'created' ? 'Your realm is founded. It saves across your devices now.' : `Welcome back, ${account()?.name}.`);
@@ -184,7 +248,7 @@ function viewport() {
 /* ---------- toast ---------- */
 let toastTimer = 0;
 function toast(text: string, action?: { label: string; run: () => void }) {
-  $('#toastT').textContent = text;
+  $('#toastT').textContent = V(text);
   const b = $<HTMLButtonElement>('#toastBtn');
   b.hidden = !action;
   if (action) { b.textContent = action.label; b.onclick = () => { action.run(); $('#toast').hidden = true; }; }
@@ -208,13 +272,13 @@ function crier(text: string, kind: '' | 'danger' | 'omen' = '', hold = 12000) {
   const c = $('#crier');
   c.classList.remove('danger', 'omen', 'pulse');
   if (kind) c.classList.add(kind);
-  c.querySelector('b')!.textContent = text;
+  c.querySelector('b')!.textContent = V(text);
   clearTimeout(newsTimer);
   if (s.guide >= 0) newsTimer = window.setTimeout(showGuide, hold);
 }
 /** Announces news through the crier and keeps it for the Council's record. Tapping it goes to the place. */
 function announce(text: string, kind: '' | 'danger' | 'omen' = '', at?: { x: number; y: number }) {
-  news.push({ m: s.month, text, kind, ...(at ?? {}) });
+  news.push({ m: s.month, text: V(text), kind, ...(at ?? {}) });
   if (news.length > 30) news.shift();
   crier(text, kind);
   crierAt = at ?? null;
@@ -239,31 +303,41 @@ $('#crier').onclick = () => {
     return;
   }
   if (crierReport != null && threats().list.some((t) => t.id === crierReport && t.result)) { openReport(crierReport); return; }
+  if (crierAt && inDeep(s)) setLayer('surface');
   if (crierAt && world) {
     world.camera.centerOn(crierAt.x, crierAt.y); world.select(crierAt.x, crierAt.y);
     if ((tileAt(s.map, crierAt.x, crierAt.y)?.b ?? -1) >= 0) openStat({ ...crierAt });
     return;
   }
+  if (inDeep(s)) setLayer('surface');
   world?.camera.centerOn(crossroads, crossroads - 1);
 };
 
 /* ---------- build menu ---------- */
-let tab: Category = 'homes';
-$('#btabs').innerHTML = CATEGORIES.map(([k, i, l]) => `<button data-tab="${k}">${ico(i)}${l}</button>`).join('');
-$$('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab as Category; renderCards(); }));
-const art = (k: Tool) => (k === 'road' ? `art/${RACE}_t_road.jpg` : `art/${RACE}_b_${k}.webp`);
-const isLocked = (k: Tool) => { const d = BUILD[k]; return !!d.tier && tierRank(tierOf(s.people)) < tierRank(d.tier); };
+let tab: Category = 'homes', landTab: Category = 'homes';
+/** The Deep has its own build menu: tunnels, and the halls and shafts cut from the rock. */
+const DEEP_TABS: [Category, string, string][] = [['deep', 'pick', 'Halls and mines'], ['roads', 'road', 'Tunnels']];
+function renderTabs() {
+  $('#btabs').innerHTML = (inDeep(s) ? DEEP_TABS : CATEGORIES).map(([k, i, l]) => `<button data-tab="${k}">${ico(i)}${l}</button>`).join('');
+  $$('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab as Category; renderCards(); }));
+}
+renderTabs();
+const DEEP_ART: Partial<Record<Tool, string>> = { mshaft: 'deep_mine', mhall: 'deep_farm', ore: 'deep_ore', gems: 'deep_gems', sdoor: 'deep_door' };
+const art = (k: Tool) => (k === 'road' ? (inDeep(s) ? 'art/dwarves_t_ground.jpg' : `art/${RACE}_t_road.jpg`) : DEEP_ART[k] ? `art/${DEEP_ART[k]}.webp` : `art/${RACE}_b_${k}.webp`);
+const isLocked = (k: Tool) => { const d = D(k); return !!d.tier && tierRank(tierOf(s.people)) < tierRank(d.tier); };
 function renderCards() {
   $$('[data-tab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
-  const items = (Object.keys(BUILD) as Tool[]).filter((k) => k !== 'keep' && (tab === 'village' ? k !== 'road' : BUILD[k].cat === tab));
+  const deep = inDeep(s);
+  const items = (Object.keys(BUILD) as Tool[]).filter((k) => k !== 'keep' && !BUILD[k].found && (deep ? k === 'road' || !!BUILD[k].deep : !BUILD[k].deep)
+    && (tab === 'village' ? k !== 'road' : D(k).cat === tab));
   $('#bcards').innerHTML = items.map((k) => {
-    const d = BUILD[k], locked = isLocked(k), poor = !locked && s.gold < d.cost;
+    const d = D(k), locked = isLocked(k), poor = !locked && s.gold < d.cost;
     const price = locked ? ico('lock') + d.tier : ico('coin') + d.cost;
     return `<button class="bcard${locked ? ' locked' : ''}${poor ? ' poor' : ''}" data-b="${k}" aria-pressed="${tool === k}" title="${d.does}"><img src="${art(k)}" alt=""><b>${d.name}</b><span>${price}</span></button>`;
   }).join('');
   $$('[data-b]').forEach((b) => (b.onclick = () => {
     const k = b.dataset.b as Tool;
-    if (isLocked(k)) { const t = TIERS.find(([n]) => n === BUILD[k].tier)!; toast(`${BUILD[k].name} unlocks when ${CITY} reaches ${t[1]} people.`); return; }
+    if (isLocked(k)) { const t = TIERS.find(([n]) => n === D(k).tier)!; toast(`${D(k).name} unlocks when ${CITY} reaches ${t[1]} people.`); return; }
     setTool(tool === k ? null : k);
   }));
 }
@@ -294,7 +368,7 @@ function setTool(t: Tool | null) {
     closeInfo();
     if (!isBrowser()) openBuild(false);
     $<HTMLImageElement>('#pbImg').src = art(t);
-    $('#pbName').textContent = `${BUILD[t].name} · ${BUILD[t].cost} gold`;
+    $('#pbName').textContent = `${D(t).name} · ${D(t).cost} gold`;
     hint(t === 'road'
       ? (isBrowser() ? 'Drag across the map to lay road.' : 'Drag your finger across the map to lay road.')
       : (isBrowser() ? 'Click beside a road to build. Esc to stop.' : 'Tap the map where it should go.'));
@@ -323,7 +397,7 @@ function placeTag() {
 /** Shows where a building would go, and why not if it can't. Returns true when it can. */
 function preview(t: BuildingType, x: number, y: number) {
   const why = whyNot(s, t, x, y);
-  if (!tileAt(s.map, x, y)) { world!.clearMarks(); setTag(null); return false; }
+  if (!tileAt(mapOf(s), x, y)) { world!.clearMarks(); setTag(null); return false; }
   world!.showGhost(t, x, y, !why);
   if (REACH[t]) drawOverlay({ type: t, x, y });
   setTag({ x, y, text: why || `${costAt(s, t, x, y)}`, bad: !!why });
@@ -365,12 +439,13 @@ const toolHooks = {
   },
   up() {
     if (!drag) return;
-    const path = roadPath(drag.a, drag.b).filter((p) => tileAt(s.map, p.x, p.y));
+    const path = roadPath(drag.a, drag.b).filter((p) => tileAt(mapOf(s), p.x, p.y));
     const r = roadMarks(drag.a, drag.b);
     drag = null; world!.clearMarks(); setTag(null);
     const ch = placeRoad(s, path, undo);
     if (!ch) { toast(r.last || 'Nothing to build there'); return; }
-    changed(ch, ch.tiles.length > 1 ? `${ch.tiles.length} roads laid` : 'Road laid');
+    changed(ch, inDeep(s) ? 'Tunnel dug' : ch.tiles.length > 1 ? `${ch.tiles.length} roads laid` : 'Road laid');
+    if (ch.found?.length) foundInDeep(ch.found);
     advanceGuide('road');
   },
   cancel() { drag = null; world?.clearMarks(); setTag(null); },
@@ -392,18 +467,18 @@ function build(t: BuildingType, x: number, y: number) {
   pending = null;
   $<HTMLButtonElement>('#pbOk').disabled = true;
   hint(isBrowser() ? 'Click to build another, or Esc to stop.' : 'Tap to place another, or ✕ when done.');
-  changed(ch, `${BUILD[t].name} built`);
+  changed(ch, `${D(t).name} built`);
   advanceGuide(t);
 }
 
 /** After anything on the map changed: redraw, recount, save, offer undo. */
 function changed(ch: Change, msg: string | null) {
-  world?.refresh(ch.tiles);
+  (ch.deep ? deepView : land)?.refresh(ch.tiles);
   world?.clearMarks(); setTag(null);
   if (undo.length > 60) undo.shift();
   if (msg) toast(msg, { label: 'Undo', run: doUndo });
   fc = forecast(); hud(); save(); drawOverlay();
-  world?.setTown(s.people, season(s));
+  land?.setTown(s.people, season(s));
   if (isBrowser() || !$('#build').hidden) renderCards();
   if (sheet) renderSheet();
 }
@@ -429,10 +504,10 @@ function onTap(sx: number, sy: number, touch: boolean) {
     return;
   }
   if (tool) return;
-  const folk = world.walkerAt(sx, sy);
+  const folk = inDeep(s) ? null : world.walkerAt(sx, sy);
   if (folk) { world.select(folk.x, folk.y); openBuilding(folk.x, folk.y); return; }
-  const t = tileAt(s.map, x, y);
-  if (t && t.b >= 0) { world.select(x, y); openBuilding(x, y); }
+  const t = tileAt(mapOf(s), x, y);
+  if (t && t.b >= 0 && (!inDeep(s) || t.lit)) { world.select(x, y); openBuilding(x, y); }
   else if (t && t.g === 'road') { world.select(x, y); openRoad(x, y); }
   else { world.clearMarks(); closeInfo(); }
 }
@@ -453,12 +528,12 @@ function frame(now: number) {
 requestAnimationFrame(frame);
 
 function month() {
-  const tier0 = tierOf(s.people), sn0 = season(s);
+  const tier0 = tierOf(s.people), sn0 = season(s), fear0 = s.mood;
   const r = stepMonth(s);
   fc = forecast();
   const tier1 = tierOf(s.people), sn1 = season(s);
   if (tierRank(tier1) > tierRank(tier0)) {
-    const opened = (Object.keys(BUILD) as Tool[]).filter((k) => BUILD[k].tier === tier1).map((k) => BUILD[k].name);
+    const opened = (Object.keys(BUILD) as Tool[]).filter((k) => D(k).tier === tier1).map((k) => D(k).name);
     announce(`${CITY} is now a ${tier1}!${opened.length ? ' New to build: ' + opened.join(', ') + '.' : ''}`, 'omen');
   } else if (r.food.fed < 1) announce('People are going hungry. Build farmsteads, or a mill on the river.', 'danger');
   else if (s.gold < 0) announce('The treasury is empty. Raise the tithe or build market stalls.', 'danger');
@@ -472,14 +547,21 @@ function month() {
     const b = homesList[(s.month * 7919) % Math.max(1, homesList.length)];
     if (b) announce(`A child was born to ${storyFor(s, b).title.replace(/^The /, 'the ')}.`, '', { x: b.x, y: b.y });
   } else if (r.people.settlers >= 3 && s.month % 3 === 2) announce(`${r.people.settlers} settlers arrived on the road and found homes.`);
+  if (RACE === 'orcs') {
+    // Fear has three bands; the crier calls out each crossing.
+    if (fear0 >= INFIGHTING && s.mood < INFIGHTING) announce('Fear is slipping. Brawls break out in the warrens and the captives watch for their chance.', 'danger');
+    else if (fear0 <= TERROR && s.mood > TERROR) announce('Terror grips the horde. Workers slip away into the wastes, and the captives stir.', 'danger');
+    else if ((fear0 < INFIGHTING || fear0 > TERROR) && s.mood >= INFIGHTING && s.mood <= TERROR) announce('The horde is obedient again.');
+  }
+  if (s.offer && s.offer.until - s.month === 3) newcomers();
   if (r.people.revolt) {
     const [x, y] = r.people.revolt;
-    world?.refresh([y * s.map.size + x]);
+    land?.refresh([y * s.map.size + x]);
     announce('The orcs have turned on their masters and put a building to the torch! Raise their Fear.', 'danger', { x, y });
   }
-  if (sn1 !== sn0) world?.setSeason(sn1);
+  if (sn1 !== sn0) land?.setSeason(sn1);
   onThreats(stepThreats(s));
-  world?.setTown(s.people, sn1);
+  land?.setTown(s.people, sn1);
   hud();
   if (sheet && sheet !== 'saves') renderSheet();
   if (isBrowser() || !$('#build').hidden) renderCards();
@@ -506,7 +588,7 @@ function hud() {
   $('#sMood').textContent = `${s.mood}%`;
   $('[data-stat=gold]').classList.toggle('bad', s.gold < 0);
   $('[data-stat=food]').classList.toggle('bad', fc.food.fed < 1);
-  $('[data-stat=mood]').classList.toggle('bad', s.mood < 40);
+  $('[data-stat=mood]').classList.toggle('bad', RACE === 'orcs' ? s.mood < INFIGHTING || s.mood > TERROR : s.mood < 40);
   $('#date').textContent = `${tierOf(s.people)}${s.race && s.race !== 'humans' ? ' of ' + rules(s).name : ''} · ${SEASONS[season(s)]}, Year ${year(s)}`;
   const bars = $$('#needBtn .tr i'), d = fc.demand;
   [d.homes, d.markets, d.workshops].forEach((v, i) => (bars[i].style.height = `${Math.max(6, v)}%`));
@@ -516,7 +598,9 @@ function hud() {
 type SheetKind = 'gold' | 'people' | 'food' | 'mood' | 'need' | 'settings' | 'saves' | 'council' | { x: number; y: number } | { report: number };
 let sheet: SheetKind | null = null;
 function openStat(k: SheetKind) { if (!isBrowser()) openBuild(false); if (tool) setTool(null); sheet = k; renderSheet(); }
-function closeInfo() { sheet = null; $('#info').hidden = true; }
+/** The login code stays shown while Settings is open, even as the sheet redraws each month. */
+let codeShown = false;
+function closeInfo() { sheet = null; codeShown = false; $('#info').hidden = true; }
 $('#infoClose').onclick = () => { closeInfo(); world?.clearMarks(); };
 $$('[data-stat]').forEach((b) => (b.onclick = () => openStat(b.dataset.stat as SheetKind)));
 $('#needBtn').onclick = () => openStat('need');
@@ -556,7 +640,8 @@ function renderSheet() {
         ${s.race === 'orcs' ? row('Captives in the pens', fmt(s.captives ?? 0)) + row('Captives taken / escaped', `${signed(r.people.taken ?? 0)} / ${signed(-(r.people.escaped ?? 0))}`) : row('Settlers arriving', signed(r.people.settlers), cls(r.people.settlers))}
         ${row('Deaths', signed(-r.people.deaths), cls(-r.people.deaths))}
         ${row('Children coming of age', fmt(r.people.grownUp))}
-        ${row('Leaving', signed(-r.people.leaving), cls(-r.people.leaving))}
+        ${row(RACE === 'orcs' ? 'Fled into the wastes' : 'Leaving', signed(-r.people.leaving), cls(-r.people.leaving))}
+        ${Object.entries(s.kin ?? {}).map(([k, n]) => row(`${INFO[k as Race].tag} living among us`, fmt(n ?? 0))).join('')}
       </div>
       ${tip(r.homes <= s.people ? 'Every home is full. Build cottages so families can grow.' : s.mood < 50 ? 'Settlers only come when mood is above 50%.' : 'Free homes and a happy town bring settlers.')}`;
   } else if (sheet === 'food') {
@@ -570,17 +655,23 @@ function renderSheet() {
         ${row('Farmsteads', fmt(r.food.farms))}
         ${row('Soil and fields', r.food.farms ? pct(r.food.soil) : 'none')}
         ${row('Mill bonus', r.food.millBonus ? `+${Math.round((r.food.millBonus / Math.max(1, r.food.farms)) * 100)}%` : 'none')}
-        ${row('Smithy tools', r.food.toolBonus ? `+${pct(r.food.toolBonus)}` : 'none')}
+        ${row(`${D('smithy').name} tools`, r.food.toolBonus ? `+${pct(r.food.toolBonus)}` : 'none')}
+        ${s.deep ? row('Glowcaps from the mushroom halls', fmt(r.food.mushrooms ?? 0)) : ''}
+        ${RACE === 'dwarves' ? row('Bought from lowland traders', `${fmt(r.food.bought ?? 0)} for ${fmt(r.gold.trade ?? 0)} gold`) : ''}
       </div>
-      ${tip(r.food.season === 3 ? 'Nothing grows in winter. The town lives on what the granary holds.' : 'Autumn brings the biggest harvest. Store enough for three winter months.')}`;
+      ${tip(RACE === 'dwarves' ? `The foothills grow little. Each ${D('market').name} buys up to ${TRADE_FOOD} food a month, and mushroom halls in the Deep grow ${MUSHROOMS} glowcaps a month, winter too.` : r.food.season === 3 ? 'Nothing grows in winter. The town lives on what the granary holds.' : 'Autumn brings the biggest harvest. Store enough for three winter months.')}`;
   } else if (sheet === 'mood') {
     const total = Math.max(5, Math.min(100, r.mood.reduce((n, [, v]) => n + v, 0)));
     const fear = rules(s).spirit === 'fear';
     title = fear ? 'Fear' : 'Mood';
+    const band = s.mood < INFIGHTING ? 0 : s.mood > TERROR ? 2 : 1;
+    const walking = (s.warlord ?? -1) > s.month;
     body = `<div class="big">${s.mood}% <small>${fear ? 'fear of the warchief' : 'content'}</small></div>
+      ${fear ? `<div class="band" aria-label="Fear bands">${['Infighting', 'Obedient', 'Terror'].map((l, i) => `<span class="${i === band ? 'on' : ''}">${l}${i === 0 ? ' &lt;30' : i === 2 ? ' &gt;85' : ''}</span>`).join('')}</div>` : ''}
       <div class="rows">${r.mood.map(([l, v], i) => row(l, i === 0 ? `${v}` : signed(v), i === 0 ? '' : cls(v))).join('')}
       ${row('Heading towards', `${total}%`, 'tot')}</div>
-      ${tip(({ humans: 'Below 35% families start to leave. Above 50% settlers arrive.', elves: 'Elves are slow to change their minds. Below 45% they begin to sail West, and never return. Above 55% others come out of the woods.', dwarves: 'Dwarves remember: ruins and raids weigh twice as long. Below 30% they leave. A full treasury and mood above 50% draw kin from other holds.', orcs: 'Above 50% orcs work and breed. Below 30% they fight each other and captives escape. Below 15% they rise up and burn.' } as Record<Race, string>)[s.race ?? 'humans'])}`;
+      ${fear ? `<button class="btn sec wide" id="warlordBtn"${walking || s.gold < WARLORD.cost ? ' disabled' : ''}>${ico('fear', 'i s')}${walking ? `The Warlord walks the pits until ${SEASONS[Math.floor((s.warlord! % 12) / 3)]}` : `Summon the Warlord · ${WARLORD.cost} gold`}</button>` : ''}
+      ${tip(({ humans: 'Below 35% families start to leave. Above 50% settlers arrive.', elves: 'Elves are slow to change their minds. Below 45% they begin to sail West, and never return. Above 55% others come out of the woods.', dwarves: 'Dwarves remember: ruins and raids weigh twice as long. Below 30% they leave. A full treasury and mood above 50% draw kin from other holds.', orcs: 'Overseers, the Black Tower and the Warlord raise Fear; full bellies and restless captives lower it. Below 30% the orcs brawl and captives escape, below 15% they burn. Above 85% workers flee and captives revolt.' } as Record<Race, string>)[s.race ?? 'humans'])}`;
   } else if (sheet === 'need') {
     const d = r.demand;
     const list: [string, string, number, string, string][] = [
@@ -621,32 +712,46 @@ function renderSheet() {
       <div class="adv"><i>${ico('shield')}</i><div><b>The Captain of the Watch</b><p>${rp.advice}</p></div></div>
       <div class="btnrow">${th.result.burned.some(([x, y]) => s.map.buildings.some((b) => b.x === x && b.y === y && b.ruin)) ? '<button class="btn pri" id="rebuildAll">Rebuild</button>' : ''}<button class="btn sec" id="showIt">Show it</button></div>`;
   } else {
-    const { x, y } = sheet, t = tileAt(s.map, x, y);
+    const { x, y } = sheet, m = mapOf(s), t = tileAt(m, x, y);
     if (!t) return closeInfo();
-    if (t.b >= 0 && s.map.buildings[t.b].ruin) {
-      const b = s.map.buildings[t.b], d = BUILD[b.type], st = storyFor(s, b), cost = rebuildCost(b.type);
+    const found = t.b >= 0 ? BUILD[m.buildings[t.b].type].found : false;
+    if (found) {
+      const b = m.buildings[t.b], d = D(b.type), seam = b.type !== 'sdoor';
+      const worked = seam && m.buildings.some((o) => o.type === 'mshaft' && Math.abs(o.x - b.x) + Math.abs(o.y - b.y) === 1);
+      title = d.name;
+      body = `<div class="story"><img src="${art(b.type)}" alt=""><div><p class="fam" style="margin:0 0 4px">${seam ? (worked ? 'A mine shaft is working it.' : 'Waiting for a mine shaft.') : 'Shut fast. Cold air seeps under it.'}</p><p class="hint" style="margin:0">${d.does}</p></div></div>
+        ${seam ? (worked ? '' : `<p class="hint" style="margin:0">Dig a tunnel beside it, then build a Mine shaft next to the seam: ${b.type === 'gems' ? MINE.gems : MINE.ore} gold a month.</p>`)
+        : `<div class="lines"><p>The oldest runes in the hold. Beyond it lie the richest seams any dwarf has dreamed of.</p><p>The elders say it was shut for a reason.</p></div>
+          <div class="btnrow"><button class="btn sec" id="doorBtn">${ico('lock', 'i s')}Open the Sealed Door</button></div>`}`;
+    } else if (t.b >= 0 && m.buildings[t.b].ruin) {
+      const b = m.buildings[t.b], d = D(b.type), st = storyFor(s, b), cost = rebuildCost(b.type);
       title = d.homes && st.title !== d.name ? `Ruins of ${st.title.replace(/^The /, 'the ')}’s home` : `Ruins of the ${d.name.toLowerCase()}`;
-      body = `<div class="story"><img class="ruinimg" src="art/${RACE}_ruin.webp" alt=""><div><p class="fam" style="margin:0 0 4px">Burned, and standing empty.</p><p class="hint" style="margin:0">A ruin houses no one and does no work. Rebuilding costs half the price of new.</p></div></div>
+      body = `<div class="story"><img class="ruinimg" src="art/humans_ruin.webp" alt=""><div><p class="fam" style="margin:0 0 4px">Burned, and standing empty.</p><p class="hint" style="margin:0">A ruin houses no one and does no work. Rebuilding costs half the price of new.</p></div></div>
         <div class="btnrow"><button class="btn pri" id="rebuildBtn"${s.gold < cost ? ' disabled' : ''}>Rebuild · ${cost} gold</button><button class="btn sec" id="demoBtn">Clear ruins</button></div>`;
     } else if (t.b >= 0) {
-      const b = s.map.buildings[t.b], d = BUILD[b.type], st = storyFor(s, b);
+      const b = m.buildings[t.b], d = D(b.type), st = storyFor(s, b);
       title = st.title;
       body = `<div class="story"><img src="${art(b.type)}" alt=""><div>${st.people ? `<p class="fam" style="margin:0 0 4px">${st.people}</p>` : ''}<p class="hint" style="margin:0">${st.people && st.title !== d.name ? d.name + '. ' : ''}${d.does}</p></div></div>
         <div class="lines">${st.lines.map((l) => `<p>${l}</p>`).join('')}</div>
         <dl class="kv">
+          ${b.type === 'mshaft' ? `<dt>Mines</dt><dd>${(() => { const sm = m.buildings.find((o) => (o.type === 'ore' || o.type === 'gems') && Math.abs(o.x - b.x) + Math.abs(o.y - b.y) === 1); return sm ? `${D(sm.type).name.toLowerCase()}, ${MINE[sm.type as 'ore' | 'gems']} gold a month` : 'nothing: no seam beside it'; })()}</dd>` : ''}
           ${d.homes ? `<dt>Houses</dt><dd>${d.homes} people</dd>` : ''}
           ${d.jobs ? `<dt>Workers</dt><dd>${d.jobs} needed, ${pct(r.staffing)} staffed</dd>` : ''}
           <dt>Upkeep</dt><dd>${d.upkeep ? `${d.upkeep} gold a month` : 'none'}</dd>
         </dl>
         ${b.type === 'keep' ? '' : `<div class="btnrow"><button class="btn sec" id="demoBtn">Demolish · +${refund(b.type)} gold</button></div>`}`;
+    } else if (t.g === 'road' && inDeep(s)) {
+      title = 'Tunnel';
+      body = `<p class="fam" style="margin:0">${D('road').does}</p><p class="hint" style="margin:0">Tunnels cost nothing to keep up.</p>
+        <div class="btnrow"><button class="btn sec" id="demoBtn">Fill it in · +${refund('road', true)} gold</button></div>`;
     } else if (t.g === 'road') {
       title = 'Road';
-      body = `<p class="fam" style="margin:0">${BUILD.road.does}</p><p class="hint" style="margin:0">Every 25 road tiles cost 1 gold a month to keep up.</p>
+      body = `<p class="fam" style="margin:0">${D('road').does}</p><p class="hint" style="margin:0">Every 25 road tiles cost 1 gold a month to keep up.</p>
         <div class="btnrow"><button class="btn sec" id="demoBtn">Remove road · +${refund('road')} gold</button></div>`;
     } else return closeInfo();
   }
-  $('#infoT').textContent = title;
-  $('#infoB').innerHTML = body;
+  $('#infoT').textContent = V(title);
+  $('#infoB').innerHTML = V(body);
   $('#info').hidden = false;
 
   // Wire the controls inside.
@@ -674,7 +779,7 @@ function renderSheet() {
   const si = document.getElementById('showIt');
   if (si && typeof sheet === 'object' && 'report' in sheet) {
     const th = threats().list.find((t) => sheet && typeof sheet === 'object' && 'report' in sheet && t.id === sheet.report);
-    si.onclick = () => { if (!th) return; closeInfo(); world?.camera.centerOn(th.x, th.y); world?.select(th.x, th.y); };
+    si.onclick = () => { if (!th) return; closeInfo(); if (inDeep(s)) setLayer('surface'); world?.camera.centerOn(th.x, th.y); world?.select(th.x, th.y); };
   }
   const demo = document.getElementById('demoBtn');
   if (demo && typeof sheet === 'object' && 'x' in sheet) {
@@ -685,16 +790,21 @@ function renderSheet() {
   if (reset) reset.onclick = () => {
     if (reset.dataset.armed) {
       // The realm being played stays in Saves; the new one gets a save of its own.
-      void secureCity().then(() => {
-        sync.switchTo(newSlotId(), 0); sync.touch();
-        try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
-        goTo(START_RACE);
-      });
+      void secureCity().then(() => { store.set(FOUND, '1'); goTo(RACE); });
       return;
     }
-    reset.dataset.armed = '1'; reset.textContent = 'Tap again: this realm stays in Saves';
+    reset.dataset.armed = '1'; reset.textContent = `Tap again: ${CITY} stays in Saves`;
   };
   wireLogin();
+  const wl = document.getElementById('warlordBtn');
+  if (wl) wl.onclick = summonWarlord;
+  const door = document.getElementById('doorBtn');
+  if (door) door.onclick = () => {
+    if (!door.dataset.armed) { door.dataset.armed = '1'; door.innerHTML = `${ico('alert', 'i s')}Tap again: it cannot be shut`; return; }
+    const ch = openDoor(s.deep!, s.month);
+    deepView?.refresh(ch); closeInfo(); fc = forecast(); hud(); save();
+    announce('The Sealed Door grinds open. The richest seams in the mountain lie beyond, and far below, something has woken.', 'omen');
+  };
   const gb = document.getElementById('guideBtn');
   if (gb) gb.onclick = () => { s.guide = 0; closeInfo(); showGuide(); save(); };
 }
@@ -710,7 +820,7 @@ function loginBlock() {
   const a = account();
   const saves = `<button class="btn ghost" id="savesBtn">${ico('save', 'i s')}Saves</button>`;
   return `<div><div class="slab"><span>Login and saves</span></div>
-    ${a ? `<div class="opt"><span><b>${esc(a.name)}</b><br><span class="hint">Code <span id="codeV">••••</span></span></span><span style="display:flex;gap:4px"><button class="btn ghost" id="showCode">${ico('eye', 'i s')}<span>Show</span></button>${saves}</span></div>`
+    ${a ? `<div class="opt"><span><b>${esc(a.name)}</b><br><span class="hint">Code <span id="codeV">${codeShown ? esc(a.code) : '••••'}</span></span></span><span style="display:flex;gap:4px"><button class="btn ghost" id="showCode">${ico('eye', 'i s')}<span>${codeShown ? 'Hide' : 'Show'}</span></button>${saves}</span></div>`
     : `<div class="opt"><span>Playing on this device only<br><span class="hint">A login lets you play ${CITY} on any phone or browser.</span></span>${saves}</div>
       <button class="btn sec wide" id="loginBtn" style="margin-top:8px">${ico('user', 'i s')}Create a login or sign in</button>`}
     <p class="hint" style="margin:8px 0 0" id="syncLine">${syncLine()}</p>
@@ -719,9 +829,9 @@ function loginBlock() {
 function wireLogin() {
   const sc = document.getElementById('showCode');
   if (sc) sc.onclick = () => {
-    const v = $('#codeV'), shown = v.textContent !== '••••';
-    v.textContent = shown ? '••••' : account()?.code ?? '';
-    sc.querySelector('span')!.textContent = shown ? 'Show' : 'Hide';
+    codeShown = !codeShown;
+    $('#codeV').textContent = codeShown ? account()?.code ?? '' : '••••';
+    sc.querySelector('span')!.textContent = codeShown ? 'Hide' : 'Show';
   };
   const sb = document.getElementById('savesBtn');
   if (sb) sb.onclick = () => openStat('saves');
@@ -736,7 +846,7 @@ function wireLogin() {
       delete so.dataset.armed; so.textContent = "Can't reach your archive yet. Try again online";
       return;
     }
-    await signOut(); goTo(START_RACE);
+    await signOut(); goTo(RACE);
   };
 }
 
@@ -752,7 +862,7 @@ async function fillSaves() {
   el.innerHTML = (!account() ? '<p class="hint">Saves are kept on this device. Create a login in Settings to reach them from any device.</p>'
     : !online ? '<p class="hint">Offline: showing the saves kept on this device.</p>' : '')
     + `<div class="slot"><i style="background-image:${art(me)}"></i><div><b>${esc(sync.st.label ?? CITY)}</b><span class="tag2">Playing now</span><span>${line(me, sync.st.saved ?? Date.now())}</span></div></div>`
-    + list.map((r) => `<div class="slot" data-slot="${esc(r.slot)}"><i style="background-image:${art(r.meta)}"></i><div><b>${esc(r.meta.label ?? r.meta.city)}</b>${r.slot.startsWith('auto') ? '<span class="tag2">Autosave</span>' : ''}${r.pending ? '<span class="tag2">Not uploaded yet</span>' : ''}<span>${line(r.meta, r.updated)}${r.meta.race && r.meta.race !== 'humans' ? ' · ' + RULES[r.meta.race].name : ''}</span></div>
+    + list.map((r) => `<div class="slot" data-slot="${esc(r.slot)}"><i style="background-image:${art(r.meta)}"></i><div><b>${esc(r.meta.label ?? r.meta.city)}</b>${r.slot.startsWith('auto') || !r.meta.label ? '<span class="tag2">Autosave</span>' : ''}${r.pending ? '<span class="tag2">Not uploaded yet</span>' : ''}<span>${line(r.meta, r.updated)}${r.meta.race && r.meta.race !== 'humans' ? ' · ' + RULES[r.meta.race].name : ''}</span></div>
       <button class="ibtn del" aria-label="Delete this save">${ico('close', 'i s')}</button><button class="btn sec load">Load</button></div>`).join('')
     + (list.length ? '' : `<p class="hint">No other saves yet. Save as a new slot to keep a copy of ${CITY} as it is now.</p>`);
   el.querySelectorAll<HTMLElement>('[data-slot]').forEach((div) => {
@@ -787,14 +897,14 @@ async function loadSlot(row: SlotRow) {
   const { json, rev } = await fetchSave(row);
   await secureCity();
   const race = row.meta.race ?? 'humans', key = saveKeyFor(race);
-  const target = race === START_RACE ? sync : new Sync(race, key);
+  const target = race === RACE ? sync : new Sync(race, key);
   if (target !== sync && target.st.dirty) {
     // That race's city in play has unsaved changes: keep them as a save of their own.
     const old = localStorage.getItem(key);
     if (old) {
       const o = JSON.parse(old) as GameState;
       local.put(target.st.slot, { rev: target.st.rev, updated: Date.now(), pending: true,
-        meta: { city: CITY, race, season: season(o), year: year(o), people: o.people, tier: tierOf(o.people), device: deviceName(), saved: Date.now(), label: target.st.label } }, await pack(old));
+        meta: metaFor(o, race, target.st.label) }, await pack(old));
     }
   }
   localStorage.setItem(key, json);
@@ -806,7 +916,9 @@ async function loadSlot(row: SlotRow) {
 function goldRows(r: MonthReport) {
   const g = r.gold;
   return row(`Tithe from ${fmt(s.people)} people`, signed(g.tithe), cls(g.tithe))
-    + row('Market fees', signed(g.fees), cls(g.fees))
+    + row(`${D('market').name} fees`, signed(g.fees), cls(g.fees))
+    + (g.mines !== undefined ? row('Gold from the mines', signed(g.mines), cls(g.mines)) : '')
+    + (g.trade ? row('Food bought from the lowlands', signed(-g.trade), 'dn') : '')
     + row('Building upkeep', signed(-g.upkeep), cls(-g.upkeep))
     + row('Road repairs', signed(-g.roads), cls(-g.roads))
     + (g.firewood ? row('Winter firewood', signed(-g.firewood), 'dn') : '')
@@ -854,8 +966,13 @@ function council(r: MonthReport): [string, string, string][] {
   out.push(['hammer', 'The Master Builder', `We have ${fmt(Math.max(0, free))} free bed${free === 1 ? '' : 's'}. ${top}`]);
   const rows = r.mood.slice(1).sort((a, b) => a[1] - b[1]);
   const worst = rows[0], best = rows[rows.length - 1];
-  out.push(['mood', 'The Elder', worst && worst[1] < 0 ? `Folk grumble most about this: ${worst[0].toLowerCase()}.` : `The people are content. What cheers them most: ${(best ? best[0] : 'life in the realm').toLowerCase()}.`]);
-  return out;
+  if (s.deep) {
+    const shafts = s.deep.buildings.filter((b) => b.type === 'mshaft').length, halls = s.deep.buildings.filter((b) => b.type === 'mhall').length;
+    out.push(['pick', 'The Delve-master', !shafts ? 'The Deep is waiting. Dig a tunnel to the gold seam beside the stair and sink a mine shaft beside it.'
+      : `${shafts} shaft${shafts > 1 ? 's' : ''} bring up ${fmt(r.gold.mines ?? 0)} gold a month, and ${halls} mushroom hall${halls === 1 ? '' : 's'} grow ${fmt(r.food.mushrooms ?? 0)} glowcaps.${s.deep.opened === undefined ? ' The Sealed Door stays shut, as it should.' : ' Something stirs below the open door.'}`]);
+  }
+  out.push(['mood', RACE === 'orcs' ? 'The Overseer' : 'The Elder', worst && worst[1] < 0 ? `Folk grumble most about this: ${worst[0].toLowerCase()}.` : `The people are content. What cheers them most: ${(best ? best[0] : 'life in the realm').toLowerCase()}.`]);
+  return out.map(([i, who, text]) => [i, V(who), V(text)]);
 }
 
 /* ---------- threats: omens, danger cards, raids and reports ---------- */
@@ -866,10 +983,11 @@ const where = (t: Threat) => t.from ?? { x: t.x, y: t.y };
 function captainOn(t: Threat) {
   const d = defenceAt(s, t.x, t.y), need = t.size * 0.35, side = t.from ? sideOf(s.map, t.from.x, t.from.y) : 'far';
   const target = s.map.buildings.find((b) => b.x === t.x && b.y === t.y);
-  const what = target ? BUILD[target.type].name.toLowerCase() : 'homes';
-  if (d.strength >= need) return `${t.size} ${t.kind} are coming from the ${side}. We have ${d.fighters} fighters near the ${what}. That should be enough.`;
+  const what = target ? D(target.type).name.toLowerCase() : 'homes';
+  const kind = foeName(RACE, t.kind);
+  if (d.strength >= need) return `${t.size} ${kind} are coming from the ${side}. We have ${d.fighters} fighters near the ${what}. That should be enough.`;
   const more = Math.ceil((need - d.strength) / rules(s).watch);
-  return `${t.size} ${t.kind} are coming from the ${side}, and only ${d.fighters} of ours stand near the ${what}. Raise ${more} more Watch house${more > 1 ? 's' : ''} within reach of it.`;
+  return `${t.size} ${kind} are coming from the ${side}, and only ${d.fighters} of ours stand near the ${what}. Raise ${more} more Watch house${more > 1 ? 's' : ''} within reach of it.`;
 }
 
 let crierReport: number | null = null;
@@ -880,7 +998,7 @@ function onThreats(ev: ThreatEvent[]) {
   for (const e of ev) {
     const t = e.threat;
     if (e.type === 'over') {
-      for (const [x, y] of t.result?.burned ?? []) world?.refresh([y * s.map.size + x]);
+      for (const [x, y] of t.result?.burned ?? []) land?.refresh([y * s.map.size + x]);
       announce(e.text, t.result?.outcome === 'driven' ? '' : 'danger', { x: t.x, y: t.y });
       crierReport = t.id;
       if (!sheet && !tool && !cardOpen) openReport(t.id);
@@ -891,7 +1009,7 @@ function onThreats(ev: ThreatEvent[]) {
     }
   }
   if (ev.some((e) => e.type === 'over')) { fc = forecast(); save(); }
-  world?.setThreats(threats().list);
+  land?.setThreats(threats().list);
   marks();
 }
 
@@ -915,16 +1033,17 @@ function raidNews(p: number) {
 let cardOpen = false, cardWasPaused = false;
 function dangerCard(t: Threat) {
   const d = DANGER[t.kind];
-  $('#cardT').textContent = `A new danger: ${d.name}`;
+  const foe = FOES[RACE][t.kind];
+  $('#cardT').textContent = `A new danger: ${foe?.name ?? d.name}`;
   $('#cardP').textContent = news[news.length - 1]?.text ?? '';
-  $('#cardL').innerHTML = `<li><b>What:</b> ${d.what}</li><li><b>When:</b> ${d.when}</li><li><b>What helps:</b> ${d.helps}</li>`;
+  $('#cardL').innerHTML = V(`<li><b>What:</b> ${foe?.what ?? d.what}</li><li><b>When:</b> ${d.when}</li><li><b>What helps:</b> ${foe?.helps ?? d.helps}</li>`);
   $('#cardS .ic').innerHTML = ico(ICON[t.kind], 'i l');
   $('#cardS').hidden = false;
   if (!cardOpen) { cardWasPaused = s.paused; setSpeed(0); }
   cardOpen = true;
   const close = () => { $('#cardS').hidden = true; cardOpen = false; if (!cardWasPaused) setSpeed(s.speed); };
   $('#cardOk').onclick = close;
-  $('#cardGo').onclick = () => { close(); const w = where(t); world?.camera.centerOn(w.x, w.y); };
+  $('#cardGo').onclick = () => { close(); if (inDeep(s)) setLayer('surface'); const w = where(t); world?.camera.centerOn(w.x, w.y); };
   ($('#cardGo') as HTMLButtonElement).focus();
 }
 
@@ -933,7 +1052,7 @@ function setLevel(k: ThreatLevel) {
   ts.level = k;
   // Peaceful calls off any raid still on its way.
   if (!LEVELS[k].raids) ts.list = ts.list.filter((t) => !(RAIDS.includes(t.kind) && t.stage === 'omen'));
-  world?.setThreats(ts.list); marks(); save(); renderSheet();
+  land?.setThreats(ts.list); marks(); save(); renderSheet();
 }
 
 /** Markers over what is coming, and a darker edge to the map while danger is near. */
@@ -947,7 +1066,7 @@ function marks() {
     const w = t.stage === 'omen' ? where(t) : { x: t.x, y: t.y };
     const el = document.createElement('div');
     el.className = `marker ${t.stage === 'omen' ? 'omen pulse' : 'red pulse'}`;
-    const label = t.stage === 'omen' ? (RAIDS.includes(t.kind) ? `${t.size} ${t.kind}` : DANGER[t.kind].name) : t.kind === 'flood' ? 'flood' : t.kind === 'fire' ? 'fire!' : t.kind;
+    const label = t.stage === 'omen' ? (RAIDS.includes(t.kind) ? `${t.size} ${foeName(RACE, t.kind)}` : foeName(RACE, t.kind) === t.kind ? DANGER[t.kind].name : foeName(RACE, t.kind)) : t.kind === 'flood' ? 'flood' : t.kind === 'fire' ? 'fire!' : t.kind;
     el.innerHTML = `<i>${ico(ICON[t.kind])}</i><em></em><b>${label}</b>`;
     host.appendChild(el);
     markEls.push({ el, ...w });
@@ -958,7 +1077,8 @@ function marks() {
   placeMarks();
 }
 function placeMarks() {
-  if (!world) return;
+  $('#marks').hidden = inDeep(s);
+  if (!world || inDeep(s)) return;
   for (const m of markEls) {
     const p = world.tileToScreen(m.x, m.y);
     m.el.style.left = `${p.x}px`; m.el.style.top = `${p.y - 30 * world.camera.s.z}px`;
@@ -986,6 +1106,7 @@ function setOverlay(k: Overlay | null) {
 /** Shades the map for the chosen overlay, plus the reach of a building being placed. */
 function drawOverlay(placing?: { type: BuildingType; x: number; y: number }) {
   if (!world) return;
+  if (inDeep(s)) { world.showOverlay(null); $('#legend').hidden = true; return; }
   const k = placing ? forTool[placing.type] ?? overlay : overlay;
   const lg = $('#legend');
   if (!k) { world.showOverlay(null); lg.hidden = true; return; }
@@ -1005,7 +1126,7 @@ function drawOverlay(placing?: { type: BuildingType; x: number; y: number }) {
       const fresh = !!placing && !cov[i] && inReach(placing.type, placing.x, placing.y, x, y);
       if (cov[i] || fresh) cells.push({ i, color: o.color, alpha: fresh ? 0.5 : 0.34 });
     }
-    for (const b of s.map.buildings) if (BUILD[b.type].homes && !b.ruin && !cov[b.y * n + b.x] && !(placing && inReach(placing.type, placing.x, placing.y, b.x, b.y))) cells.push({ i: b.y * n + b.x, color: 0xd0604a, alpha: 0.55 });
+    for (const b of s.map.buildings) if (D(b.type).homes && !b.ruin && !cov[b.y * n + b.x] && !(placing && inReach(placing.type, placing.x, placing.y, b.x, b.y))) cells.push({ i: b.y * n + b.x, color: 0xd0604a, alpha: 0.55 });
     lg.innerHTML = `<span class="sw" style="background:${o.css}"></span>${o.label} <span class="sw" style="background:#D0604A"></span>${o.none}`;
   }
   world.showOverlay(cells);
@@ -1016,16 +1137,100 @@ const mix = (a: number, b: number, t: number) => {
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 };
 
+/* ---------- the Deep, the Warlord, newcomers ---------- */
+/** Seams and the door found by digging. */
+function foundInDeep(list: { type: BuildingType; x: number; y: number }[]) {
+  for (const b of list) {
+    if (b.type === 'gems') announce('The miners struck a seam of gems! Sink a mine shaft beside it.', 'omen');
+    else if (b.type === 'ore') announce('The miners struck a gold seam. Sink a mine shaft beside it.');
+    else if (b.type === 'sdoor') announce('The miners found a door of black stone, carved with runes: “Let what sleeps below stay sleeping.”', 'omen');
+  }
+}
+/** Dwarves: look at, and build on, the surface or the Deep below it. */
+function setLayer(l: 'surface' | 'deep') {
+  if (!s.deep || (s.layer ?? 'surface') === l) return;
+  setTool(null); closeInfo();
+  if (l === 'deep') landTab = tab;
+  s.layer = l;
+  tab = l === 'deep' ? 'deep' : landTab;
+  renderTabs();
+  $$('#layerSw button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.layer === l)));
+  if (l === 'deep' && !deepView) {
+    const gate = s.deep.tiles.findIndex((t) => t.g === 'road'), size = s.deep.size;
+    deepView = new WorldView({ host: $('#mapHost'), map: s.deep, race: RACE, paint: 'deep', viewport, onTap, tool: toolHooks,
+      onCamera: (c) => { c.s.z = land?.camera.s.z ?? 1; c.centerOn(gate % size + 3, ((gate / size) | 0) + 3); } });
+    deepView.onFrame = () => placeTag();
+    void deepView.init().then(() => {
+      deepReady = true;
+      const cv = deepView!.app.canvas;
+      cv.hidden = !inDeep(s);
+      cv.addEventListener('contextmenu', (e) => { e.preventDefault(); if (tool) setTool(null); });
+    });
+  }
+  land!.app.canvas.hidden = l === 'deep';
+  if (deepReady) deepView!.app.canvas.hidden = l !== 'deep';
+  world = l === 'deep' ? deepView : land;
+  world?.invalidate();
+  $('#ovlBtn').toggleAttribute('disabled', l === 'deep');
+  drawOverlay(); placeMarks();
+  if (isBrowser() || !$('#build').hidden) renderCards();
+  toast(l === 'deep' ? 'The Deep: dig tunnels into the dark, mine the seams, grow glowcaps.' : `Back up to ${CITY}.`);
+}
+if (s.deep) {
+  $('#city').insertAdjacentHTML('beforeend', `<div class="layersw" id="layerSw" role="group" aria-label="Level"><button data-layer="surface" aria-pressed="true">${ico('home', 'i s')}Surface</button><button data-layer="deep" aria-pressed="false">${ico('pick', 'i s')}The Deep</button></div>`);
+  $$('#layerSw button').forEach((b) => (b.onclick = () => setLayer(b.dataset.layer as 'surface' | 'deep')));
+}
+/** Orcs: the Warlord walks the pits, and Fear follows him. */
+function summonWarlord() {
+  if (s.gold < WARLORD.cost || (s.warlord ?? -1) > s.month) return;
+  s.gold -= WARLORD.cost; s.warlord = s.month + WARLORD.months;
+  s.mood = Math.min(100, s.mood + WARLORD.fear);
+  fc = forecast(); hud(); save(); renderSheet();
+  announce(`The Warlord walks the pits. Every orc in ${CITY} bows its head.`, 'omen');
+}
+/** A band of another race asks to settle: the player says yes or no. */
+function newcomers() {
+  const o = s.offer;
+  if (!o) return;
+  const wasPaused = s.paused;
+  setSpeed(0);
+  const I = INFO[o.race], free = Math.max(0, fc.homes - s.people);
+  const gift = { humans: 'Human traders would bring more custom to every market.', elves: 'Elven songs would lift the mood of the whole town.', dwarves: `Dwarf smiths would make every tool better while a ${D('smithy').name} burns.` }[o.race as 'humans' | 'elves' | 'dwarves'];
+  const grumble = RACE === 'elves' && o.race === 'dwarves' ? 'Our folk will grumble that dwarves cut the trees for their forges.'
+    : RACE === 'elves' && o.race === 'humans' ? 'Our folk will grumble about men and their axes.'
+    : RACE === 'dwarves' && o.race === 'elves' ? 'Old grudges run deep: some in the hold will grumble.' : 'Some of our folk may look at them sideways.';
+  const sc = $('#syncS');
+  sc.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="kinT"><div class="kinart" style="background-image:url(art/${o.race}_art.jpg)"></div><h3 id="kinT">Travellers at the gate</h3>
+    <p>A band of ${o.n} ${I.tag.toLowerCase()} asks to settle in ${CITY}. ${gift} ${grumble}</p>
+    <p class="hint">${free >= o.n ? `We have ${free} free homes for them.` : `We have only ${free} free home${free === 1 ? '' : 's'}: build more, or they will crowd in with our families.`}</p>
+    <button class="btn pri wide" id="kinYes">Welcome them</button><button class="btn sec wide" id="kinNo">Turn them away</button></div>`;
+  sc.hidden = false;
+  const close = () => { sc.hidden = true; if (!wasPaused) setSpeed(s.speed); fc = forecast(); hud(); save(); };
+  $('#kinYes').onclick = () => { const n = welcome(s); close(); land?.setTown(s.people, season(s)); announce(`${n} ${I.tag.toLowerCase()} have settled in ${CITY}.`, 'omen'); };
+  $('#kinNo').onclick = () => { s.offer = null; close(); crier(`The ${I.tag.toLowerCase()} move on down the road.`); };
+}
+
 /* ---------- the map ---------- */
 ($('#crest') as HTMLElement).style.backgroundImage = `url(art/${RACE}_art.jpg)`;
+document.querySelector<HTMLLinkElement>('link[rel=icon]')!.href = `art/${RACE}_art.jpg`;
 $('#cityName').textContent = CITY;
-if (s.race && s.race !== 'humans') { $('[data-stat=mood]').setAttribute('aria-label', rules(s).spirit === 'fear' ? 'Fear' : 'Mood'); }
-let world: WorldView | null = null;
+$('#loading span').textContent = INFO[RACE].painting;
+if (RACE === 'orcs') {
+  $('[data-stat=mood]').setAttribute('aria-label', 'Fear');
+  $('[data-stat=mood] use').setAttribute('href', '#i-fear');
+  $('[data-ovl=safety]').lastChild!.textContent = 'Fear';
+  Object.assign(OVL.safety, { label: 'Under the overseers’ eyes', none: 'Beyond the overseers' });
+} else if (RACE !== 'humans') {
+  OVL.safety.label = V('Kept safe by the Watch'); OVL.safety.none = V('Homes beyond the Watch');
+}
+OVL.trade.label = `Within reach of a ${D('market').name.toLowerCase()}`;
+OVL.faith.label = `Near a ${D('chapel').name.toLowerCase()} or ${D('shrine').name.toLowerCase()}`;
+let world: WorldView | null = null, land: WorldView | null = null, deepView: WorldView | null = null, deepReady = false;
 applyLayout();
 setSpeed(s.speed);
 hud();
 const crossroads = Math.floor(s.map.size / 2) - 1;
-world = new WorldView({
+land = world = new WorldView({
   host: $('#mapHost'), map: s.map, race: RACE, viewport, onTap, tool: toolHooks,
   onProgress: (d, t) => {
     $('#loadBar').style.width = `${(d / t) * 100}%`;
@@ -1035,6 +1240,7 @@ world = new WorldView({
       if (s.guide >= 0) showGuide();
       else crier(loaded.resumed ? `Welcome back to ${CITY}.` : `Welcome to ${CITY}.`);
       if (!account() && !localOnly()) void askLogin();
+      else if (joined) { void sync.push(snapshot); toast(joined === 'created' ? 'Your realm is founded. It saves across your devices now.' : `Welcome back, ${account()?.name}.`); }
       else if (booted === 'clash' && sync.clash) showClash(sync.clash);
       else if (booted === 'adopted') toast(`Loaded the newest ${CITY} from your archive.`);
     }
@@ -1061,6 +1267,7 @@ crier(loaded.resumed ? `Welcome back to ${CITY}.` : `Welcome to ${CITY}. Drag to
 // For automated tests and screenshots.
 (window as unknown as { realmforge: unknown }).realmforge = {
   get world() { return world; }, state: s, undo, month, setTool, build, whyNot: (t: Tool, x: number, y: number) => whyNot(s, t, x, y),
+  setLayer, summonWarlord, newcomers, changed,
   /** Brings a threat on now (for tests): warned this month, strikes next month. */
   threaten(kind: ThreatKind, size = 12) {
     const ts = threats(), m = s.map;

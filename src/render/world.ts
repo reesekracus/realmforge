@@ -1,6 +1,6 @@
 import { Application, Assets, Container, Culler, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
 import { GameMap, BuildingType } from '../game/map';
-import { CHUNK, GS, GroundTextures, chunkRect, paintChunk } from './ground';
+import { CHUNK, GS, GroundTextures, Paint, chunkRect, paintChunk } from './ground';
 import { TH, TW, isoX, isoY, tileFromWorld } from './iso';
 import { Camera, ToolHooks } from './camera';
 import { Fire, Life } from './life';
@@ -9,6 +9,14 @@ import type { Threat } from '../game/threats';
 import { seasonTrees } from './seasonart';
 
 const ART = 'art/';
+
+/** Art for the things of the Deep, shared by every hold. */
+const DEEP_ART: Partial<Record<BuildingType, string>> = { mshaft: 'deep_mine', mhall: 'deep_farm', ore: 'deep_ore', gems: 'deep_gems', sdoor: 'deep_door' };
+
+/** Loads a texture, falling back to the human art where a race has none of its own yet. */
+async function tex(src: string, fallback?: string): Promise<Texture> {
+  try { return await Assets.load<Texture>(ART + src); } catch (e) { if (!fallback) throw e; return Assets.load<Texture>(ART + fallback); }
+}
 
 /** Footprint width of each building in tiles, matched to the painted art. */
 const WIDTH: Record<BuildingType, number> = {
@@ -20,8 +28,12 @@ export interface WorldOptions {
   host: HTMLElement;
   map: GameMap;
   race: string;
+  /** 'deep' draws the dwarves' mine level: rock, tunnels, seams and darkness. */
+  paint?: Paint;
   viewport: () => { left: number; top: number; width: number; height: number };
   onProgress?: (done: number, total: number) => void;
+  /** The camera exists: place it before the ground has finished painting. */
+  onCamera?: (c: Camera) => void;
   onTap?: (sx: number, sy: number, touch: boolean) => void;
   tool?: ToolHooks;
 }
@@ -93,6 +105,7 @@ export class WorldView {
       el: cv, mapSize: this.o.map.size, minZoom: 0.45, maxZoom: 2.6, viewport: this.o.viewport,
       onChange: () => (this.dirty = true), onTap: this.o.onTap, tool: this.o.tool,
     });
+    this.o.onCamera?.(this.camera);
 
     // Render only when something changed: keeps phones cool and saves battery.
     this.app.ticker.autoStart = false;
@@ -138,28 +151,36 @@ export class WorldView {
 
   private async build() {
     const { race } = this.o;
+    const deep = this.o.paint === 'deep';
     const map = this.map;
     const img = (src: string) => new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = ART + src; });
-    const [ground, water, road, field] = await Promise.all(['ground', 'water', 'road', 'field'].map((t) => img(`${race}_t_${t}.jpg`)));
+    const [ground, water, road, field] = await Promise.all(deep ? ['cave_t.jpg', 'dwarves_t_water.jpg', 'dwarves_t_ground.jpg', 'dwarves_t_field.jpg'].map(img) : ['ground', 'water', 'road', 'field'].map((t) => img(`${race}_t_${t}.jpg`)));
     this.tex = { ground, water, road, field };
 
     // Buildings already standing load first; the rest follow in the background for placing.
     const standing = [...new Set(map.buildings.map((b) => b.type))];
-    const loadB = async (t: BuildingType) => { this.bt[t] = await Assets.load<Texture>(`${ART}${race}_b_${t}.webp`); };
+    const loadB = async (t: BuildingType) => { this.bt[t] = await tex(DEEP_ART[t] ? `${DEEP_ART[t]}.webp` : `${race}_b_${t}.webp`); };
     await Promise.all(standing.map(loadB));
-    const treeImgs = await Promise.all(['tree', 'tree2'].map((t) => img(`${race}_${t}.webp`)));
-    this.trees = seasonTrees(treeImgs);
-    if (map.buildings.some((b) => b.type === 'mill')) this.millHollow = await Assets.load<Texture>(`${ART}${race}_b_mill_hollow.webp`);
-    else Assets.load<Texture>(`${ART}${race}_b_mill_hollow.webp`).then((t) => (this.millHollow = t)).catch(() => {});
     this.shadow = Texture.from(shadowCanvas());
-    const [folk, wolves, band, camp, ruin] = await Promise.all([
-      Promise.all(FOLK.map((k) => Assets.load<Texture>(`${ART}folk_${k}.webp`))),
-      Promise.all(['A', 'B', 'C'].map((k) => Assets.load<Texture>(`${ART}wolf_${k}.webp`))),
-      Assets.load<Texture>(`${ART}${race}_raiders.webp`), Assets.load<Texture>(`${ART}${race}_camp.webp`), Assets.load<Texture>(`${ART}${race}_ruin.webp`),
-    ]);
-    this.ruinTex = ruin;
-    this.walkers = new Walkers(this.objects, { folk: Object.fromEntries(FOLK.map((k, i) => [k, folk[i]])) as Record<FolkKind, Texture>, wolves, band, camp, shadow: this.shadow });
-    const rest = (Object.keys(WIDTH) as BuildingType[]).filter((t) => !this.bt[t]);
+    if (deep) {
+      this.trees = [[], [], [], []];
+    } else {
+      const treeImgs = await Promise.all(['tree', 'tree2'].map((t) => img(`${race}_${t}.webp`)));
+      this.trees = seasonTrees(treeImgs);
+      // Only the human mill has a separate wheel that turns.
+      if (race === 'humans') {
+        if (map.buildings.some((b) => b.type === 'mill')) this.millHollow = await Assets.load<Texture>(`${ART}${race}_b_mill_hollow.webp`);
+        else Assets.load<Texture>(`${ART}${race}_b_mill_hollow.webp`).then((t) => (this.millHollow = t)).catch(() => {});
+      }
+      const [folk, wolves, band, camp, ruin] = await Promise.all([
+        Promise.all(FOLK.map((k) => tex(`folk_${race}_${k}.webp`, `folk_${k}.webp`))),
+        Promise.all(['A', 'B', 'C'].map((k) => Assets.load<Texture>(`${ART}wolf_${k}.webp`))),
+        tex(`${race}_raiders.webp`, 'humans_raiders.webp'), tex(`${race}_camp.webp`, 'humans_camp.webp'), tex(`${race}_ruin.webp`, 'humans_ruin.webp'),
+      ]);
+      this.ruinTex = ruin;
+      this.walkers = new Walkers(this.objects, { folk: Object.fromEntries(FOLK.map((k, i) => [k, folk[i]])) as Record<FolkKind, Texture>, wolves, band, camp, shadow: this.shadow });
+    }
+    const rest = (Object.keys(WIDTH) as BuildingType[]).filter((t) => !this.bt[t] && (deep ? !!DEEP_ART[t] : !DEEP_ART[t]));
     Promise.all(rest.map(loadB)).then(() => (this.dirty = true)).catch((e) => console.error(e));
 
     for (let i = 0; i < map.tiles.length; i++) this.syncTrees(i);
@@ -167,7 +188,7 @@ export class WorldView {
     this.syncBuildings();
     this.life.setWater(map.tiles.flatMap((t, i) => (t.g === 'water' ? [[isoX(i % map.size, (i / map.size) | 0), isoY(i % map.size, (i / map.size) | 0)] as [number, number]] : [])));
     this.ready = true;
-    this.life.setWinter(this.season === 3, this.app.screen.width, this.app.screen.height);
+    this.life.setWinter(this.season === 3 && this.o.paint !== 'deep', this.app.screen.width, this.app.screen.height);
     this.dirty = true;
 
     // Ground chunks, centre first, one per frame so the page stays responsive while painting.
@@ -184,7 +205,7 @@ export class WorldView {
   }
 
   private paint(cx: number, cy: number, fade = false) {
-    const ch = paintChunk(this.map, this.tex, cx, cy, this.season);
+    const ch = paintChunk(this.map, this.tex, cx, cy, this.season, this.o.paint);
     const key = `${cx},${cy}`, old = this.chunks.get(key);
     const sp = new Sprite({ texture: Texture.from(ch.canvas), x: ch.worldX, y: ch.worldY, scale: 1 / GS, cullable: true });
     this.ground.addChild(sp);
@@ -204,6 +225,8 @@ export class WorldView {
 
   /** Repaints the land and retints the trees for a season (0 spring … 3 winter). */
   setSeason(sn: number) {
+    // No seasons reach the Deep.
+    if (this.o.paint === 'deep') return;
     if (sn === this.season || !this.ready) { this.season = sn; return; }
     this.season = sn;
     for (let i = 0; i < this.map.tiles.length; i++) this.syncTrees(i);
@@ -295,6 +318,8 @@ export class WorldView {
     this.buildingSprites = [];
     const life: { type: BuildingType; sprite: Sprite }[] = [];
     for (const b of this.map.buildings) {
+      // In the Deep, what lies in unseen rock stays hidden.
+      if (this.o.paint === 'deep' && !this.map.tiles[b.y * this.map.size + b.x].lit) continue;
       const tx = b.ruin ? this.ruinTex : b.type === 'mill' && this.millHollow ? this.millHollow : this.bt[b.type];
       if (!tx) continue;
       const [sh, sp] = this.buildingSprite(b.ruin ? 'cottage' : b.type, tx, b.x, b.y);

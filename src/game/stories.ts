@@ -1,7 +1,9 @@
-import { BUILD } from './catalog';
 import { Building } from './map';
 import { inReach } from './reach';
 import { GameState, season, SEASONS, year } from './state';
+import { def } from './catalog';
+import { INFO } from './peoples';
+import { Race, raceOf } from './races';
 
 /**
  * Life stories for the people of each building. The sim counts people in aggregate; these
@@ -9,11 +11,41 @@ import { GameState, season, SEASONS, year } from './state';
  * what they say follows how the town is really doing.
  */
 
-const GIVEN_F = ['Edda', 'Maud', 'Hild', 'Linnet', 'Nell', 'Sela', 'Wynne', 'Agnes', 'Isolde', 'Bertha', 'Rosa', 'Elsbeth', 'Marigold', 'Tilde', 'Ada', 'Gwen'];
-const GIVEN_M = ['Aldric', 'Osric', 'Piers', 'Tam', 'Garth', 'Ivo', 'Jory', 'Cade', 'Bram', 'Hugh', 'Wat', 'Rowan', 'Elric', 'Dunstan', 'Merrin', 'Hob'];
-const KIDS = ['Wyn', 'Pip', 'Kit', 'Bess', 'Robin', 'Tib', 'Moll', 'Jack', 'Fenn', 'Lark', 'Dob', 'Elsie', 'Cob', 'Wren', 'Tansy', 'Hal'];
-const SURNAMES = ['Ashby', 'Brook', 'Cooper', 'Dale', 'Fenn', 'Hollis', 'Marsh', 'Reed', 'Thatcher', 'Wells', 'Yarrow', 'Holt', 'Fairweather', 'Combe', 'Tanner', 'Underhill', 'Barrow', 'Pennick', 'Larkspur', 'Hedge'];
-const TRADES = ['a weaver', 'a carter', 'a cooper', 'a thatcher', 'works the lord’s fields', 'a chandler', 'keeps bees', 'a woodcutter', 'a potter', 'a ferryman', 'a baker', 'a fletcher'];
+interface Folk { she: string[]; he: string[]; kids: string[]; families: string[]; trades: string[]; farm: string; age: [number, number]; born: string }
+const FOLK: Record<Race, Folk> = {
+  humans: {
+    she: ['Edda', 'Maud', 'Hild', 'Linnet', 'Nell', 'Sela', 'Wynne', 'Agnes', 'Isolde', 'Bertha', 'Rosa', 'Elsbeth', 'Marigold', 'Tilde', 'Ada', 'Gwen'],
+    he: ['Aldric', 'Osric', 'Piers', 'Tam', 'Garth', 'Ivo', 'Jory', 'Cade', 'Bram', 'Hugh', 'Wat', 'Rowan', 'Elric', 'Dunstan', 'Merrin', 'Hob'],
+    kids: ['Wyn', 'Pip', 'Kit', 'Bess', 'Robin', 'Tib', 'Moll', 'Jack', 'Fenn', 'Lark', 'Dob', 'Elsie', 'Cob', 'Wren', 'Tansy', 'Hal'],
+    families: ['Ashby', 'Brook', 'Cooper', 'Dale', 'Fenn', 'Hollis', 'Marsh', 'Reed', 'Thatcher', 'Wells', 'Yarrow', 'Holt', 'Fairweather', 'Combe', 'Tanner', 'Underhill', 'Barrow', 'Pennick', 'Larkspur', 'Hedge'],
+    trades: ['a weaver', 'a carter', 'a cooper', 'a thatcher', 'works the lord’s fields', 'a chandler', 'keeps bees', 'a woodcutter', 'a potter', 'a ferryman', 'a baker', 'a fletcher'],
+    farm: 'farm the fields beside the house', age: [24, 22], born: 'A baby was born here this',
+  },
+  elves: {
+    she: ['Aelith', 'Ilmarë', 'Siriel', 'Nimloth', 'Lethiel', 'Elanor', 'Tirwen', 'Calenna', 'Mírien', 'Faelis', 'Lúthwen', 'Ithilde'],
+    he: ['Thalion', 'Caladir', 'Eriond', 'Galathir', 'Aerandir', 'Faelon', 'Lindor', 'Haldarion', 'Sorondil', 'Elrin', 'Maeglin', 'Tharael'],
+    kids: ['Nimeth', 'Lirë', 'Ellan', 'Silmë', 'Taurë', 'Faen', 'Ithil', 'Laerel'],
+    families: ['Silverbough', 'Moonleaf', 'Starwater', 'Ashenvale', 'Dawnsong', 'Mistglade', 'Willowmere', 'Nightbloom', 'Brightspring', 'Elmshade', 'Larkwind', 'Fernhollow'],
+    trades: ['a silversmith', 'a harper', 'a bow-maker', 'a weaver of silk', 'tends the old trees', 'a lore-keeper', 'a healer', 'a star-watcher', 'a carver of white wood', 'a singer at the spring'],
+    farm: 'tend the gardens below the boughs', age: [180, 1400], born: 'A child was born here this',
+  },
+  dwarves: {
+    she: ['Brynja', 'Dagny', 'Hilda', 'Ragna', 'Thyra', 'Gudrun', 'Solveig', 'Ingrid', 'Ottilde', 'Berga'],
+    he: ['Borin', 'Durgan', 'Thrain', 'Hagal', 'Grimnar', 'Kili', 'Barik', 'Torvald', 'Ulfar', 'Dolgrim', 'Brokk', 'Halvar', 'Norri', 'Skaldi'],
+    kids: ['Brokki', 'Dagr', 'Fili', 'Hetta', 'Runa', 'Tordi', 'Gimra', 'Ottar'],
+    families: ['Ironfist', 'Stonehelm', 'Deepdelver', 'Copperbeard', 'Hammerhand', 'Goldvein', 'Anvilborn', 'Flintbrow', 'Coalbeard', 'Granitebrow', 'Runecarver', 'Oakshield'],
+    trades: ['a stone-cutter', 'a jeweller', 'a brewer', 'a miner', 'an axe-smith', 'a tunneller', 'a goatherd', 'a lamp-maker', 'a rune-carver', 'a mason'],
+    farm: 'keep the goats and the barley terraces', age: [45, 120], born: 'A child was born to the clan this',
+  },
+  orcs: {
+    she: ['Ghasha', 'Urzog', 'Mog', 'Shagra', 'Yazga', 'Durba', 'Rakha', 'Grisha', 'Bolga', 'Ushna'],
+    he: ['Gorbag', 'Uzgash', 'Skarn', 'Grishak', 'Murzog', 'Lugdush', 'Bolg', 'Rukk', 'Snagra', 'Krogg', 'Ufthak', 'Gazmog'],
+    kids: ['Snik', 'Grub', 'Muzz', 'Rat', 'Gob', 'Skab', 'Nob', 'Zug'],
+    families: ['Skullsplitter', 'Blackfang', 'Ashmaw', 'Gutripper', 'Bonechewer', 'Ironhide', 'Redeye', 'Grimtusk', 'Muckfoot', 'Rotgut', 'Sootback', 'Bloodnail'],
+    trades: ['a pit-digger', 'a slaver', 'a hook-maker', 'a bone-boiler', 'a tusk-filer', 'a scavenger', 'a wolf-feeder', 'a drummer', 'a tar-stirrer', 'a whip-hand'],
+    farm: 'fatten the pigs in the pens', age: [12, 14], born: 'Another whelp was born here this',
+  },
+};
 
 const hash = (a: number, b: number, c: number) => {
   let h = (a * 374761393 + b * 668265263 + c * 2246822519) | 0;
@@ -24,51 +56,72 @@ const hash = (a: number, b: number, c: number) => {
 export interface Story { title: string; people: string; lines: string[] }
 
 export function storyFor(s: GameState, b: Building): Story {
-  const seed = s.map.seed;
+  const seed = s.map.seed, race = raceOf(s), F = FOLK[race], I = INFO[race];
   const pick = <T,>(list: T[], salt: number) => list[Math.floor(hash(seed + salt, b.x, b.y) * list.length)];
-  const family = pick(SURNAMES, 1);
-  const she = pick(GIVEN_F, 2), he = pick(GIVEN_M, 3);
+  const family = pick(F.families, 1);
+  const she = pick(F.she, 2), he = pick(F.he, 3);
   const r = s.report, sn = SEASONS[season(s)].toLowerCase();
   const fed = r ? r.food.fed : 1, mood = s.mood;
   const lines: string[] = [];
-  const feel = mood >= 70 ? 'They say Riverhold is a good place to raise a family.'
+  const feel = race === 'orcs'
+    ? (mood > 85 ? 'They flinch at every shadow of the Black Tower.' : mood >= 50 ? 'They keep their heads down and work.' : mood >= 30 ? 'They mutter about the warchief when the overseers are far off.' : 'They sharpen their blades and eye their neighbours.')
+    : mood >= 70 ? (race === 'elves' ? `They say ${I.city} is as fair as the woods of old.` : race === 'dwarves' ? `They say ${I.city} will stand a thousand years.` : `They say ${I.city} is a good place to raise a family.`)
     : mood >= 50 ? 'They are content, mostly.'
     : mood >= 35 ? 'There is grumbling at their table these days.'
-    : 'They talk of packing the cart and leaving.';
+    : race === 'elves' ? 'They speak of the Grey Havens, and of sailing West.' : race === 'dwarves' ? 'They speak of other holds, where the stone is kinder.' : 'They talk of packing the cart and leaving.';
 
   if (b.type === 'cottage' || b.type === 'farm') {
     const full = r ? Math.min(1, s.people / Math.max(1, r.homes)) : 1;
-    const nKids = Math.max(0, Math.round((hash(seed + 4, b.x, b.y) * 3 + 0.4) * full));
-    const kids = Array.from({ length: nKids }, (_, i) => pick(KIDS, 10 + i)).filter((k, i, a) => a.indexOf(k) === i);
-    const age = (salt: number) => 24 + Math.floor(hash(seed + salt, b.x, b.y) * 22) + Math.floor(s.month / 12);
-    const trade = b.type === 'farm' ? 'farm the fields beside the house' : '';
-    const people = `${she} (${age(5)}) and ${he} (${age(6)}) ${family}` + (kids.length ? `, with ${kids.length === 1 ? 'little ' + kids[0] : kids.slice(0, -1).join(', ') + ' and ' + kids[kids.length - 1]}` : '');
-    lines.push(trade ? `They ${trade}.` : `${she} is ${pick(TRADES, 7)}; ${he} is ${pick(TRADES, 8)}.`);
-    // A child born here this year, if the town has been growing.
-    if (r && r.people.births > 0 && hash(seed + 20, b.x + s.month, b.y) < 0.25) lines.push(`A baby was born here this ${sn}: ${pick(KIDS, 30 + year(s))}.`);
-    if (fed < 1) lines.push('The children go to bed hungry.');
+    // Elves have few children; orcs whole litters.
+    const many = race === 'elves' ? 1.2 : race === 'orcs' ? 4.5 : race === 'dwarves' ? 2 : 3;
+    const nKids = Math.max(0, Math.round((hash(seed + 4, b.x, b.y) * many + 0.4) * full));
+    const kids = Array.from({ length: nKids }, (_, i) => pick(F.kids, 10 + i)).filter((k, i, a) => a.indexOf(k) === i);
+    const age = (salt: number) => F.age[0] + Math.floor(hash(seed + salt, b.x, b.y) * F.age[1]) + Math.floor(s.month / 12);
+    const trade = b.type === 'farm' ? F.farm : '';
+    const people = `${she} (${age(5)}) and ${he} (${age(6)}) ${race === 'orcs' ? 'of the ' + family : family}` + (kids.length ? `, with ${kids.length === 1 ? 'little ' + kids[0] : kids.slice(0, -1).join(', ') + ' and ' + kids[kids.length - 1]}` : '');
+    lines.push(trade ? `They ${trade}.` : `${she} is ${pick(F.trades, 7)}; ${he} is ${pick(F.trades, 8)}.`);
+    if (r && r.people.births > 0 && hash(seed + 20, b.x + s.month, b.y) < (race === 'elves' ? 0.06 : 0.25)) lines.push(`${F.born} ${sn}: ${pick(F.kids, 30 + year(s))}.`);
+    if (fed < 1) lines.push(race === 'orcs' ? 'The whelps fight over scraps.' : 'The children go to bed hungry.');
     else if (season(s) === 3) lines.push(s.stores > s.people * 2 ? 'The larder is full and the fire is warm.' : 'They are counting the sacks in the larder.');
-    else if (season(s) === 2) lines.push('Everyone is out bringing the harvest in.');
+    else if (season(s) === 2) lines.push(race === 'orcs' ? 'The pigs are fat for the winter slaughter.' : 'Everyone is out bringing the harvest in.');
     const market = s.map.buildings.find((o) => o.type === 'market' && inReach('market', o.x, o.y, b.x, b.y));
-    lines.push(market ? 'The market is a short walk away.' : `It is a long walk to market, and ${she} complains of it.`);
+    const m = def(race, 'market').name.toLowerCase();
+    lines.push(market ? `The ${m} is a short walk away.` : `It is a long walk to the ${m}, and ${she} complains of it.`);
     lines.push(feel);
-    return { title: `The ${family} family`, people, lines };
+    return { title: I.family(family), people, lines };
   }
-  const d = BUILD[b.type];
+  const d = def(race, b.type);
   const staff = r ? r.staffing : 1;
   const keeper = `${hash(seed + 9, b.x, b.y) < 0.5 ? she : he} ${family}`;
   const busy = staff >= 1 ? 'Every bench is staffed.' : staff >= 0.6 ? 'They could use more hands.' : 'Half the work goes undone for want of workers.';
-  const byType: Partial<Record<string, string>> = {
-    keep: `The lord keeps court here. Steward ${keeper} counts the tithe every month.`,
-    market: `${keeper} runs the stalls. ${r && r.reach.trade < 0.75 ? 'Folk from the far homes rarely come.' : 'Trade is brisk.'}`,
-    smithy: `${keeper} works the forge. Better tools mean better harvests.`,
-    mill: `${keeper} grinds the grain of up to four farms.`,
-    watch: `Sergeant ${keeper} walks the night watch.`,
-    chapel: `Brother ${he} rings the bell at dawn.`,
-    shrine: `${keeper} tends the stone and reads the ley.`,
-    tower: `Archers keep the wall under ${keeper}.`,
+  const BY: Record<Race, Partial<Record<string, string>>> = {
+    humans: {
+      keep: `The lord keeps court here. Steward ${keeper} counts the tithe every month.`,
+      market: `${keeper} runs the stalls. ${r && r.reach.trade < 0.75 ? 'Folk from the far homes rarely come.' : 'Trade is brisk.'}`,
+      smithy: `${keeper} works the forge. Better tools mean better harvests.`, mill: `${keeper} grinds the grain of up to four farms.`,
+      watch: `Sergeant ${keeper} walks the night watch.`, chapel: `Brother ${he} rings the bell at dawn.`, shrine: `${keeper} tends the stone and reads the ley.`, tower: `Archers keep the wall under ${keeper}.`,
+    },
+    elves: {
+      keep: `The Lady of the wood holds court beneath the moon. ${keeper} keeps her counsel.`,
+      market: `${keeper} trades silk and silver under the pavilion. ${r && r.reach.trade < 0.75 ? 'Those who dwell far off seldom come.' : 'Songs and bargains mingle.'}`,
+      smithy: `${keeper} works fine silver and steel. The smoke grieves the neighbours.`, mill: `${keeper} keeps the spring and blesses the gardens.`,
+      watch: `Warden ${keeper} keeps watch from the spire.`, chapel: `${he} sings to the stars at dusk.`, shrine: `${keeper} draws moonlight from the well.`, tower: `${keeper}’s archers never miss.`,
+    },
+    dwarves: {
+      keep: `The lord of the hold sits at the Mountain gate. ${keeper} keeps the ledgers, and the grudges.`,
+      market: `${keeper} haggles with the lowland traders for grain. ${r && r.food.bought ? `This month they bought ${r.food.bought} sacks.` : 'The hold needs no grain this month.'}`,
+      smithy: `${keeper} has not let the forge go cold in forty years.`, mill: `${keeper} keeps the great wheel turning.`,
+      watch: `Captain ${keeper} keeps the axes sharp.`, chapel: `${keeper} reads the names of the ancestors.`, shrine: `${keeper} cuts runes into the stone.`, tower: `Crossbows on the wall under ${keeper}.`,
+      mshaft: `${keeper} leads the miners down the shaft.`, mhall: `${keeper} tends the glowcaps in the dark.`,
+    },
+    orcs: {
+      keep: `The warchief broods in the Black Tower. ${keeper} carries out his orders, and the bodies.`,
+      market: `${keeper} takes a cut of every swap. ${r && r.reach.trade < 0.75 ? 'The far warrens trade among themselves.' : 'Loot changes hands, and knives come out.'}`,
+      smithy: `${keeper} hammers out hooks and blades.`, mill: `${keeper} stirs the slag and the bones.`,
+      watch: `Overseer ${keeper} keeps the whip busy.`, chapel: `${keeper} feeds the fire to the master’s glory.`, shrine: `${keeper} keeps the altar wet.`, tower: `${keeper}’s archers watch the wastes.`,
+    },
   };
-  lines.push(byType[b.type] ?? d.does, busy);
+  lines.push(BY[race][b.type] ?? d.does, busy);
   if (b.type !== 'keep') lines.push(feel);
   return { title: d.name, people: d.jobs ? `${d.jobs} workers` : '', lines };
 }

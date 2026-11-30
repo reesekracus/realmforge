@@ -1,4 +1,4 @@
-import { BUILD, tierOf, tierRank, Tier } from './catalog';
+import { def, tierOf, tierRank, Tier } from './catalog';
 import { Building, GameMap, tileAt } from './map';
 import { inReach } from './reach';
 import { rules } from './races';
@@ -98,7 +98,7 @@ export function hardWinter(s: GameState, m = s.month) {
 
 const live = (m: GameMap) => m.buildings.filter((b) => !b.ruin);
 const isHome = (b: Building) => b.type === 'cottage' || b.type === 'farm';
-const name = (b: Building) => BUILD[b.type].name.toLowerCase();
+const name = (b: Building, s: GameState) => def(s.race, b.type).name.toLowerCase();
 
 /** The Watch and wall towers within reach of a place, and how many fighters that makes. Towers count double. */
 export function defenceAt(s: GameState, x: number, y: number) {
@@ -338,7 +338,7 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
       const burn = t.kind === 'bandits' ? 1 + (draw(seed, M, 34) < 0.5 ? 1 : 0) : 2 + Math.floor(draw(seed, M, 35) * 3);
       r.burned = live(m).filter(isHome).sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y)).slice(0, burn).map((b) => [b.x, b.y]);
     }
-    if (!d.watch && !d.towers) r.helped.push(`Nothing: no Watch stood near the ${target ? name(target) : 'homes'}`);
+    if (!d.watch && !d.towers) r.helped.push(`Nothing: no Watch stood near the ${target ? name(target, s) : 'homes'}`);
     const want = Math.max(1, Math.ceil((need - d.strength) / (rules(s).watch * Math.max(0.4, s.report?.staffing ?? 1))));
     r.advice = `We needed about ${want} more Watch house${want > 1 ? 's' : ''} within reach of the ${side} side. ${t.kind === 'raiders' ? 'Wall towers count double.' : 'They will come back if it stays easy.'}`;
   }
@@ -372,10 +372,10 @@ function omenText(s: GameState, t: Threat) {
   const m = s.map, b = s.map.buildings.find((o) => o.x === t.x && o.y === t.y);
   const side = t.from ? sideOf(m, t.from.x, t.from.y) : '';
   switch (t.kind) {
-    case 'fire': return `A dry wind, and sparks on the air near the ${b ? name(b) : 'homes'}. The crier fears fire.`;
+    case 'fire': return `A dry wind, and sparks on the air near the ${b ? name(b, s) : 'homes'}. The crier fears fire.`;
     case 'flood': return 'The snow lies deep in the hills. When it melts the river will rise this spring.';
     case 'winter': return 'The geese flew south early and the bark is thick. A hard winter is coming.';
-    case 'wolves': return `Wolves howl in the forest beyond the ${b ? name(b) : 'farms'}.`;
+    case 'wolves': return `Wolves howl in the forest beyond the ${b ? name(b, s) : 'farms'}.`;
     case 'bandits': return `Smoke from a camp on the ${side} road: bandits, ${t.size} or more.`;
     case 'raiders': return `War fires burn beyond the ${side} road: a raiding band of ${t.size}.`;
   }

@@ -13,6 +13,9 @@ import { TH, TW, isoX, isoY } from './iso';
 
 export interface GroundTextures { ground: HTMLImageElement; water: HTMLImageElement; road: HTMLImageElement; field: HTMLImageElement; }
 
+/** How a level is painted: the open land of a race, or the dwarves' Deep under the mountain. */
+export type Paint = 'land' | 'deep';
+
 /** Ground resolution relative to world pixels. Higher is sharper when zoomed in. */
 export const GS = 1.5;
 export const CHUNK = 16;
@@ -31,7 +34,7 @@ export function chunkRect(cx: number, cy: number) {
 }
 
 /** Paints one chunk for a season (0 spring, 1 summer, 2 autumn, 3 winter). */
-export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: number, season = 0): ChunkCanvas {
+export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: number, season = 0, paint: Paint = 'land'): ChunkCanvas {
   const r = chunkRect(cx, cy);
   const W = Math.round((r.right - r.left) * GS), H = Math.round((r.bottom - r.top) * GS);
   const c = document.createElement('canvas');
@@ -111,6 +114,17 @@ export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: nu
 
   const is = (...kinds: Ground[]) => (t: Tile) => kinds.includes(t.g);
   const land = (t: Tile) => t.g !== 'water' && t.g !== 'bridge';
+  if (paint === 'deep') {
+    // The Deep: raw rock, galleries cut through it, and darkness where no miner has been.
+    layer(() => true, pattern(tex.ground, 0.7 * GS), 10, 1.04);
+    layer(() => true, 'rgba(12,10,8,.35)', 10, 1.04);
+    layer('road', 'rgba(8,6,4,.55)', 6, 1.35);
+    layer('road', pattern(tex.road, 0.5 * GS), 3, 1.05);
+    layer('road', 'rgba(255,170,80,.08)', 8, 1.1);
+    layer((t) => !t.lit, 'rgba(6,5,4,.96)', 16, 1.15);
+    grade(g, W, H, 0.85, 1.06);
+    return { canvas: c, worldX: r.left, worldY: r.top };
+  }
   layer(() => true, pattern(tex.ground, 0.62 * GS), 10, 1.04);
   layer(is('forest'), 'rgba(16,30,10,.38)', 14, 1.2);
   layer(is('field'), pattern(tex.field, 0.45 * GS), 3, 0.92);
@@ -124,9 +138,12 @@ export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: nu
     layer(land, snowPattern(g, r.left, r.top), 8, 1.04);
     layer(is('forest'), 'rgba(40,55,70,.16)', 14, 1.2);
   }
-  layer('river', season === 3 ? 'rgba(70,75,80,.4)' : 'rgba(60,50,30,.45)', 8, 1.3);
-  layer('river', pattern(tex.water, 0.5 * GS), 4, 1);
-  if (season === 3) layer('river', 'rgba(205,225,238,.42)', 4, 0.96);
+  const pool = (t: Tile) => !!t.pool;
+  for (const w of ['river', pool] as const) {
+    layer(w, season === 3 ? 'rgba(70,75,80,.4)' : 'rgba(60,50,30,.45)', 8, 1.3);
+    layer(w, pattern(tex.water, 0.5 * GS), 4, 1);
+    if (season === 3) layer(w, 'rgba(205,225,238,.42)', 4, 0.96);
+  }
   layer('road', 'rgba(30,20,10,.32)', 5, 0.95);
   layer('road', pattern(tex.road, 0.4 * GS), 2, 0.72);
   if (season === 3) layer('road', 'rgba(236,240,244,.4)', 3, 0.6);
@@ -163,7 +180,7 @@ export function riverLine(map: GameMap): [number, number][] {
   const pts: [number, number][] = [];
   for (let x = 0; x < map.size; x++) {
     let sum = 0, n = 0;
-    for (let y = 0; y < map.size; y++) { const g = map.tiles[y * map.size + x].g; if (g === 'water' || g === 'bridge') { sum += y; n++; } }
+    for (let y = 0; y < map.size; y++) { const t = map.tiles[y * map.size + x]; if ((t.g === 'water' || t.g === 'bridge') && !t.pool) { sum += y; n++; } }
     if (n) pts.push([x, sum / n]);
   }
   if (pts.length < 2) return [];

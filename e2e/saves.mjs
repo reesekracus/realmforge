@@ -20,6 +20,8 @@ async function open(kind) {
   await page.goto(base);
   return { ctx, page };
 }
+// A threat card can come up while the test plays months; it is closed before the next step.
+const dismiss = async (p) => { if (await p.isVisible('#cardS')) await p.click('#cardOk'); };
 const ready = (p) => p.waitForSelector('#loading.done', { timeout: 90000 });
 const state = (p) => p.evaluate(() => { const s = window.realmforge.state; return { month: s.month, people: s.people, buildings: s.map.buildings.length, gold: s.gold }; });
 async function typeLogin(p, name, code) {
@@ -43,8 +45,7 @@ const name = `QA ${Math.random().toString(36).slice(2, 6)}`, code = '4719';
 
 // 1. Phone, first launch: the login.
 const phone = await open('phone');
-await ready(phone.page);
-await phone.page.waitForSelector('#login', { timeout: 10000 });
+await phone.page.waitForSelector('#login', { timeout: 20000 });
 check(await phone.page.isVisible('#login'), 'phone: first launch asks for a name and code');
 await phone.page.screenshot({ path: `${out}/m5_phone_login.png` });
 await typeLogin(phone.page, name, code);
@@ -56,6 +57,10 @@ await phone.page.screenshot({ path: `${out}/m5_phone_write_down.png` });
 await phone.page.check('#rvWrote');
 await phone.page.click('#rvGo');
 await phone.page.waitForSelector('#login', { state: 'detached' });
+// Then the player chooses their people, and the realm is founded.
+await phone.page.waitForSelector('#race', { timeout: 15000 });
+await phone.page.click('#rGo');
+await ready(phone.page);
 // The login finishes by uploading the new realm and resuming time.
 await phone.page.waitForFunction(() => document.querySelector('#toastT')?.textContent.includes('founded'), null, { timeout: 20000 });
 await play(phone.page, 9);
@@ -66,8 +71,7 @@ check(await synced(phone.page), `phone: the city reached the archive (month ${p1
 
 // 2. Laptop: sign in, and the phone's city opens.
 const laptop = await open('laptop');
-await ready(laptop.page);
-await laptop.page.waitForSelector('#login');
+await laptop.page.waitForSelector('#login', { timeout: 20000 });
 await laptop.page.click('#mSign');
 await typeLogin(laptop.page, name.toLowerCase(), '4718');
 await laptop.page.click('#lGo');
@@ -75,7 +79,7 @@ await laptop.page.waitForSelector('#lErr:not([hidden])');
 check((await laptop.page.textContent('#lErr')).includes('4 tries left'), `laptop: a wrong code is refused (${(await laptop.page.textContent('#lErr')).trim()})`);
 await laptop.page.screenshot({ path: `${out}/m5_laptop_wrong_code.png` });
 await typeLogin(laptop.page, name.toLowerCase(), code);
-await Promise.all([laptop.page.waitForNavigation({ timeout: 30000 }), laptop.page.click('#lGo')]);
+await laptop.page.click('#lGo');
 await ready(laptop.page);
 const l1 = await state(laptop.page);
 check(l1.month === p1.month && l1.buildings === p1.buildings && l1.people === p1.people && l1.gold === p1.gold, `laptop: the phone's city continues here (month ${l1.month}, ${l1.buildings} buildings, ${l1.people} people)`);
@@ -108,12 +112,12 @@ const p3 = await state(phone.page);
 await phone.page.click('#syncKeep');
 await phone.page.evaluate(() => window.realmforge.push());
 check(await synced(phone.page) && await phone.page.evaluate(() => window.realmforge.sync.st.slot.startsWith('s')), 'phone: "Keep this one as a separate save" uploads it beside the other');
-// The laptop's city is untouched in the archive.
-await phone.page.click('#setBtn');
+// The laptop's city is untouched in the archive. (A threat card may have come up while playing.)
+await dismiss(phone.page); await phone.page.click('#setBtn');
 await phone.page.click('#savesBtn');
 await phone.page.waitForSelector('#savesList .slot[data-slot]', { timeout: 10000 });
 const rows = await phone.page.$$eval('#savesList .slot', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
-check(rows.length === 2 && rows[1].includes('Autosave'), `phone: Saves lists both cities (${rows.length})`);
+check(rows.length === 2 && rows[1].includes('Autosave'), `phone: Saves lists both cities (${rows.join(" | ").slice(0, 200)})`);
 await phone.page.screenshot({ path: `${out}/m5_phone_saves.png` });
 // Save a named slot, then load the laptop's city here.
 await phone.page.click('#saveNewBtn');
@@ -124,7 +128,7 @@ await Promise.all([phone.page.waitForNavigation({ timeout: 30000 }), autoRow.cli
 await ready(phone.page);
 const p4 = await state(phone.page);
 check(p4.month === l3.month && p4.buildings === l3.buildings, `phone: loading the laptop's city works (month ${p4.month})`);
-await phone.page.click('#setBtn');
+await dismiss(phone.page); await phone.page.click('#setBtn');
 await phone.page.click('#savesBtn');
 await phone.page.waitForSelector('#savesList .slot[data-slot]');
 const rows2 = await phone.page.$$eval('#savesList .slot[data-slot]', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
@@ -134,31 +138,32 @@ await phone.page.screenshot({ path: `${out}/m5_phone_saves_after.png` });
 
 // 5. Settings shows the login, and the code on request.
 await phone.page.click('#infoClose');
-await phone.page.click('#setBtn');
+await dismiss(phone.page); await phone.page.click('#setBtn');
 await phone.page.click('#showCode');
-check((await phone.page.textContent('#codeV')) === code, 'phone: Settings shows the code on a signed-in device');
+check((await phone.page.textContent('#codeV')) === code, `phone: Settings shows the code on a signed-in device (${await phone.page.textContent('#codeV')})`);
 await phone.page.screenshot({ path: `${out}/m5_phone_settings.png` });
 
 // 6. Five wrong codes bar the gate.
 const thief = await open('laptop');
-await ready(thief.page);
-await thief.page.waitForSelector('#login');
+await thief.page.waitForSelector('#login', { timeout: 20000 });
 await thief.page.click('#mSign');
 for (let i = 0; i < 5; i++) {
   await typeLogin(thief.page, name, String(1000 + i));
   await thief.page.click('#lGo');
   await thief.page.waitForFunction((n) => !document.querySelector('#lockArea').hidden || document.querySelector('#lErr').textContent.includes(`${4 - n} tr`) || document.querySelector('#lErr').textContent.includes('One try'), i, { timeout: 10000 });
 }
+await thief.page.waitForSelector('#lockArea:not([hidden])', { timeout: 10000 }).catch(() => {});
 check(await thief.page.isVisible('#lockArea'), `five wrong codes bar the gate (${await thief.page.textContent('#lTimer')})`);
 await thief.page.screenshot({ path: `${out}/m5_laptop_lockout.png` });
 await thief.page.click('#lLockLocal');
+await thief.page.waitForSelector('#race', { timeout: 15000 });
 check(!(await thief.page.isVisible('#login')), 'the barred player can still play on this device');
 
 // 7. Sign out on the laptop.
-await laptop.page.click('#setBtn');
+await dismiss(laptop.page); await laptop.page.click('#setBtn');
 await laptop.page.click('#signOutBtn'); await laptop.page.click('#signOutBtn');
 await laptop.page.waitForNavigation({ timeout: 30000 });
-await ready(laptop.page);
+await laptop.page.waitForSelector('#login', { timeout: 20000 });
 check(await laptop.page.isVisible('#login'), 'laptop: after signing out the login shows again');
 
 check(!errs.length, `no console errors ${errs.slice(0, 3).join(' | ')}`);
