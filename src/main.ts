@@ -16,8 +16,13 @@ import {
 } from './game/state';
 import { DANGER, LEVELS, RAIDS, Threat, ThreatEvent, ThreatKind, ThreatLevel, defenceAt, reportOf, sideOf, stepThreats } from './game/threats';
 import { RAID } from './render/walkers';
-import { RACES, Race, rules } from './game/races';
+import { RACES, RULES, Race, rules } from './game/races';
 import { PathMark, WorldView } from './render/world';
+import { Rectangle } from 'pixi.js';
+import {
+  Clash, SlotMeta, SlotRow, Sync, account, allSaves, deleteSave, deviceName, fetchSave, local, localOnly, newSlotId, pack, saveNew, signOut, when,
+} from './cloud';
+import { showLogin } from './login';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const $$ = (s: string) => [...document.querySelectorAll<HTMLElement>(s)];
@@ -25,6 +30,7 @@ const ico = (n: string, c = 'i') => `<svg class="${c}"><use href="#i-${n}"/></sv
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 const signed = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
 const pct = (f: number) => `${Math.round(f * 100)}%`;
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 document.body.insertAdjacentHTML('afterbegin', icons);
 const app = $('#app');
@@ -35,7 +41,13 @@ const CITY = 'Riverhold';
 /** A realm of another race can be tried with ?race=dwarves (elves, orcs); it keeps its own save. Race select arrives with the races milestone. */
 const ASKED = new URLSearchParams(location.search).get('race') as Race | null;
 const START_RACE: Race = ASKED && RACES.includes(ASKED) ? ASKED : 'humans';
-const SAVE_KEY = 'realmforge.save.v1' + (START_RACE === 'humans' ? '' : '.' + START_RACE);
+const saveKeyFor = (r: Race) => 'realmforge.save.v1' + (r === 'humans' ? '' : '.' + r);
+const SAVE_KEY = saveKeyFor(START_RACE);
+/** Copies the city to the cloud; it always saves on this device first. */
+const sync = new Sync(START_RACE, SAVE_KEY);
+const hadCity = (() => { try { return !!localStorage.getItem(SAVE_KEY); } catch { return false; } })();
+// A newer copy of this city from another device is loaded before the game starts, when nothing here would be lost.
+const booted = await sync.boot(hadCity);
 function loadGame(): { s: GameState; resumed: boolean } {
   try {
     const j = localStorage.getItem(SAVE_KEY);
@@ -49,9 +61,97 @@ migrate(s);
 const news = (s.log ??= []);
 s.paused = false;
 const undo: UndoStep[] = [];
-function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch { /* storage full or blocked */ } }
-addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+/** Set when this page is about to load another city, so the old one is not saved over it. */
+let leaving = false;
+let lastSaved = JSON.stringify(s);
+function save() {
+  if (leaving) return;
+  const j = JSON.stringify(s);
+  if (j === lastSaved) return;
+  try { localStorage.setItem(SAVE_KEY, j); lastSaved = j; sync.touch(); } catch { /* storage full or blocked */ }
+}
+addEventListener('visibilitychange', () => { if (document.hidden) { save(); void sync.push(snapshot, { keepalive: true }); } });
+setInterval(() => { if (!document.hidden) void sync.push(snapshot); }, 20000);
+addEventListener('online', () => void sync.push(snapshot));
 addEventListener('pagehide', save);
+
+/* ---------- saves across devices ---------- */
+let thumb = '', thumbAt = 0;
+/** A small painting of the town for the Saves list, taken from the map as it is now. */
+function captureThumb(force = false) {
+  if (!world || (!force && Date.now() - thumbAt < 60000)) return;
+  try {
+    const r = world.app.renderer, W = r.screen.width, H = r.screen.height;
+    const c = r.extract.canvas({ target: world.app.stage, resolution: 0.35, frame: new Rectangle(0, 0, W, H) }) as HTMLCanvasElement;
+    const t = document.createElement('canvas'); t.width = 192; t.height = 120;
+    const k = Math.max(192 / c.width, 120 / c.height), ctx = t.getContext('2d')!;
+    ctx.drawImage(c, (192 - c.width * k) / 2, (120 - c.height * k) / 2, c.width * k, c.height * k);
+    thumb = t.toDataURL('image/webp', 0.72); thumbAt = Date.now();
+    if (!thumb.startsWith('data:image/webp')) thumb = t.toDataURL('image/jpeg', 0.72);
+  } catch { /* the map is not drawn yet */ }
+}
+function metaOf(): SlotMeta {
+  captureThumb();
+  return { city: CITY, race: s.race ?? 'humans', season: season(s), year: year(s), people: s.people, tier: tierOf(s.people), device: deviceName(), saved: Date.now(), ...(thumb ? { thumb } : {}) };
+}
+function snapshot() { return { json: JSON.stringify(s), meta: metaOf() }; }
+/** Leaves for another city (already written to its key), without saving this one over it. */
+function goTo(race: Race) {
+  leaving = true;
+  location.href = location.pathname + (race === 'humans' ? '' : `?race=${race}`);
+}
+/** Before leaving this city: make sure its latest changes are safe, in the cloud or kept on this device. */
+async function secureCity() {
+  save();
+  await sync.push(snapshot);
+  if (sync.st.dirty) local.put(sync.st.slot, { rev: sync.st.rev, updated: Date.now(), meta: metaOf(), pending: true }, await pack(JSON.stringify(s)));
+}
+
+/** The same city was saved on another device after this one last saved: the player chooses. */
+function showClash(c: Clash) {
+  const wasPaused = s.paused;
+  setSpeed(0);
+  const here = deviceName(), there = c.meta.device === here ? `another ${here}` : `your ${c.meta.device}`;
+  const sc = $('#syncS');
+  sc.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="syncT"><div class="seal">${ico('device')}</div><h3 id="syncT">Saved on another device</h3>
+    <p>${c.meta.label ?? c.meta.city} was played on ${there} after this ${here} last saved.</p>
+    <div class="rows" style="align-self:stretch">
+      <div class="row"><span><b>${there[0].toUpperCase() + there.slice(1)}</b><br><span class="hint">${when(c.updated)}</span></span><b style="text-align:right">${SEASONS[c.meta.season]}, Year ${c.meta.year}<br><span class="hint">${fmt(c.meta.people)} people</span></b></div>
+      <div class="row"><span><b>This ${here}</b><br><span class="hint">${when(sync.st.saved ?? Date.now())}</span></span><b style="text-align:right">${SEASONS[season(s)]}, Year ${year(s)}<br><span class="hint">${fmt(s.people)} people</span></b></div>
+    </div>
+    <button class="btn pri wide" id="syncNew">Load the newer city</button><button class="btn sec wide" id="syncKeep">Keep this one as a separate save</button>
+    <p class="hint">Nothing is overwritten until you choose.</p></div>`;
+  sc.hidden = false;
+  $('#syncNew').onclick = async () => {
+    $('#syncNew').textContent = 'Loading…';
+    if (await sync.loadNewer()) { goTo(START_RACE); return; }
+    $('#syncNew').textContent = "Can't reach the archive. Try again";
+  };
+  $('#syncKeep').onclick = () => {
+    sync.keepSeparate(`${CITY} (${here})`);
+    sc.hidden = true; save(); void sync.push(snapshot);
+    if (!wasPaused) setSpeed(s.speed);
+    toast('Kept as a separate save. The other city is in Saves.');
+  };
+}
+sync.onClash = showClash;
+sync.onStatus = () => { if (sheet === 'settings') renderSheet(); };
+
+/** First launch: the name and code login (or play on this device for now). */
+async function askLogin(canClose = false, mode?: 'create' | 'signin') {
+  const wasPaused = s.paused;
+  setSpeed(0);
+  const r = await showLogin({ canClose, mode });
+  if (r === 'created' || r === 'signed-in') {
+    const b = await sync.boot(hadCity || s.month > 0 || undo.length > 0);
+    if (b === 'adopted') { goTo(START_RACE); return; }
+    if (b === 'clash' && sync.clash) showClash(sync.clash);
+    else { save(); void sync.push(snapshot); }
+    toast(r === 'created' ? 'Your realm is founded. It saves across your devices now.' : `Welcome back, ${account()?.name}.`);
+  }
+  if (!wasPaused && !sync.clash) setSpeed(s.speed);
+  if (sheet === 'settings' || sheet === 'saves') renderSheet();
+}
 
 /** What next month looks like if nothing changes: drives the breakdowns and the demand meter. */
 let fc: MonthReport = forecast();
@@ -374,7 +474,7 @@ function month() {
   onThreats(stepThreats(s));
   world?.setTown(s.people, sn1);
   hud();
-  if (sheet) renderSheet();
+  if (sheet && sheet !== 'saves') renderSheet();
   if (isBrowser() || !$('#build').hidden) renderCards();
   if (s.month % 3 === 0) save();
 }
@@ -406,7 +506,7 @@ function hud() {
 }
 
 /* ---------- sheets: stat breakdowns, buildings, settings ---------- */
-type SheetKind = 'gold' | 'people' | 'food' | 'mood' | 'need' | 'settings' | 'council' | { x: number; y: number } | { report: number };
+type SheetKind = 'gold' | 'people' | 'food' | 'mood' | 'need' | 'settings' | 'saves' | 'council' | { x: number; y: number } | { report: number };
 let sheet: SheetKind | null = null;
 function openStat(k: SheetKind) { if (!isBrowser()) openBuild(false); if (tool) setTool(null); sheet = k; renderSheet(); }
 function closeInfo() { sheet = null; $('#info').hidden = true; }
@@ -496,8 +596,13 @@ function renderSheet() {
       <div><div class="slab"><span>Threats</span><b>${LEVELS[threats().level].name}</b></div>
       <div class="seg" style="margin-top:8px">${(Object.keys(LEVELS) as ThreatLevel[]).map((k) => `<button data-lv="${k}" aria-pressed="${threats().level === k}">${LEVELS[k].name}</button>`).join('')}</div>
       <p class="hint" style="margin:8px 0 0">${threats().level === 'peaceful' ? 'Peaceful turns off raids and wolves. Fires, floods and hard winters still happen, gently.' : threats().level === 'gentle' ? 'Gentle: threats come half as often and bands are smaller.' : threats().level === 'harsh' ? 'Harsh: threats come more often and bands are bigger.' : 'Every threat is warned before it arrives. Peaceful turns raids off.'}</p></div>
-      <p class="hint" style="margin:0">${CITY} saves on this device by itself. Saving across phone and browser with your name and code arrives in a later build.</p>
+      ${loginBlock()}
       <div class="btnrow"><button class="btn sec" id="guideBtn">Show the guide again</button><button class="btn sec" id="resetBtn">Start a new realm</button></div>`;
+  } else if (sheet === 'saves') {
+    title = 'Saves';
+    body = `<div id="savesList"><p class="hint">Gathering your saves…</p></div>
+      <button class="btn pri wide" id="saveNewBtn" style="margin-top:4px">${ico('save', 'i s')}Save as a new slot</button>`;
+    void fillSaves();
   } else if ('report' in sheet) {
     const id = sheet.report, th = threats().list.find((t) => t.id === id);
     if (!th?.result) return closeInfo();
@@ -571,11 +676,124 @@ function renderSheet() {
   }
   const reset = document.getElementById('resetBtn');
   if (reset) reset.onclick = () => {
-    if (reset.dataset.armed) { try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } removeEventListener('pagehide', save); location.reload(); return; }
-    reset.dataset.armed = '1'; reset.textContent = 'Tap again to start over';
+    if (reset.dataset.armed) {
+      // The realm being played stays in Saves; the new one gets a save of its own.
+      void secureCity().then(() => {
+        sync.switchTo(newSlotId(), 0); sync.touch();
+        try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
+        goTo(START_RACE);
+      });
+      return;
+    }
+    reset.dataset.armed = '1'; reset.textContent = 'Tap again: this realm stays in Saves';
   };
+  wireLogin();
   const gb = document.getElementById('guideBtn');
   if (gb) gb.onclick = () => { s.guide = 0; closeInfo(); showGuide(); save(); };
+}
+
+function syncLine() {
+  if (!account()) return `${CITY} is saved on this device only.`;
+  if (sync.status === 'saving') return 'Saving to your realm archive…';
+  if (sync.status === 'conflict') return 'Waiting for you to choose which city to keep.';
+  if (sync.status === 'offline') return 'Saved on this device. It will reach your archive when you are back online.';
+  return sync.st.dirty || !sync.st.cloudAt ? 'Saved on this device. It goes to your archive in a moment.' : `Saved to your archive ${when(sync.st.cloudAt)}.`;
+}
+function loginBlock() {
+  const a = account();
+  const saves = `<button class="btn ghost" id="savesBtn">${ico('save', 'i s')}Saves</button>`;
+  return `<div><div class="slab"><span>Login and saves</span></div>
+    ${a ? `<div class="opt"><span><b>${esc(a.name)}</b><br><span class="hint">Code <span id="codeV">••••</span></span></span><span style="display:flex;gap:4px"><button class="btn ghost" id="showCode">${ico('eye', 'i s')}<span>Show</span></button>${saves}</span></div>`
+    : `<div class="opt"><span>Playing on this device only<br><span class="hint">A login lets you play ${CITY} on any phone or browser.</span></span>${saves}</div>
+      <button class="btn sec wide" id="loginBtn" style="margin-top:8px">${ico('user', 'i s')}Create a login or sign in</button>`}
+    <p class="hint" style="margin:8px 0 0" id="syncLine">${syncLine()}</p>
+    ${a ? '<button class="btn ghost wide" id="signOutBtn">Sign out of this device</button>' : ''}</div>`;
+}
+function wireLogin() {
+  const sc = document.getElementById('showCode');
+  if (sc) sc.onclick = () => {
+    const v = $('#codeV'), shown = v.textContent !== '••••';
+    v.textContent = shown ? '••••' : account()?.code ?? '';
+    sc.querySelector('span')!.textContent = shown ? 'Show' : 'Hide';
+  };
+  const sb = document.getElementById('savesBtn');
+  if (sb) sb.onclick = () => openStat('saves');
+  const lb = document.getElementById('loginBtn');
+  if (lb) lb.onclick = () => { closeInfo(); void askLogin(true); };
+  const so = document.getElementById('signOutBtn');
+  if (so) so.onclick = async () => {
+    if (!so.dataset.armed) { so.dataset.armed = '1'; so.textContent = 'Tap again to sign out'; return; }
+    so.textContent = 'Saving first…';
+    save(); await sync.push(snapshot);
+    if (sync.st.dirty || local.list().some((r) => r.pending)) {
+      delete so.dataset.armed; so.textContent = "Can't reach your archive yet. Try again online";
+      return;
+    }
+    await signOut(); goTo(START_RACE);
+  };
+}
+
+/** The Saves sheet: the city in play, then every other save, newest first. */
+async function fillSaves() {
+  const { rows, online } = await allSaves();
+  const el = document.getElementById('savesList');
+  if (sheet !== 'saves' || !el) return;
+  const list = rows.filter((r) => r.slot !== sync.st.slot).sort((a, b) => b.updated - a.updated);
+  const art = (m: SlotMeta) => `url(${m.thumb ?? 'art/humans_art.jpg'})`;
+  const line = (m: SlotMeta, t: number) => `${SEASONS[m.season]}, Year ${m.year} · ${fmt(m.people)} people · ${when(t)}`;
+  const me = metaOf();
+  el.innerHTML = (!account() ? '<p class="hint">Saves are kept on this device. Create a login in Settings to reach them from any device.</p>'
+    : !online ? '<p class="hint">Offline: showing the saves kept on this device.</p>' : '')
+    + `<div class="slot"><i style="background-image:${art(me)}"></i><div><b>${esc(sync.st.label ?? CITY)}</b><span class="tag2">Playing now</span><span>${line(me, sync.st.saved ?? Date.now())}</span></div></div>`
+    + list.map((r) => `<div class="slot" data-slot="${esc(r.slot)}"><i style="background-image:${art(r.meta)}"></i><div><b>${esc(r.meta.label ?? r.meta.city)}</b>${r.slot.startsWith('auto') ? '<span class="tag2">Autosave</span>' : ''}${r.pending ? '<span class="tag2">Not uploaded yet</span>' : ''}<span>${line(r.meta, r.updated)}${r.meta.race && r.meta.race !== 'humans' ? ' · ' + RULES[r.meta.race].name : ''}</span></div>
+      <button class="ibtn del" aria-label="Delete this save">${ico('close', 'i s')}</button><button class="btn sec load">Load</button></div>`).join('')
+    + (list.length ? '' : `<p class="hint">No other saves yet. Save as a new slot to keep a copy of ${CITY} as it is now.</p>`);
+  el.querySelectorAll<HTMLElement>('[data-slot]').forEach((div) => {
+    const row = list.find((r) => r.slot === div.dataset.slot)!;
+    const load = div.querySelector<HTMLButtonElement>('.load')!, del = div.querySelector<HTMLButtonElement>('.del')!;
+    load.onclick = async () => {
+      load.textContent = 'Loading…'; load.disabled = true;
+      try { await loadSlot(row); } catch {
+        load.textContent = 'Load'; load.disabled = false;
+        toast("That save isn't on this device, and your archive can't be reached.");
+      }
+    };
+    del.onclick = async () => {
+      if (!del.dataset.armed) { del.dataset.armed = '1'; del.classList.add('armed'); del.setAttribute('aria-label', 'Tap again to delete'); toast('Tap the cross again to delete this save.'); return; }
+      try { await deleteSave(row.slot); div.remove(); toast('Save deleted.'); } catch { toast("Can't reach your archive to delete it. Try again online."); }
+    };
+  });
+  const nb = document.getElementById('saveNewBtn') as HTMLButtonElement | null;
+  if (nb) nb.onclick = async () => {
+    nb.disabled = true;
+    try {
+      captureThumb(true);
+      const r = await saveNew(JSON.stringify(s), { ...metaOf(), label: `${CITY}, ${SEASONS[season(s)]} of Year ${year(s)}` });
+      toast(r.online ? 'Saved as a new slot.' : 'Saved as a new slot on this device. It uploads when you are back online.');
+    } catch { toast('There is no room left to save on this device.'); }
+    nb.disabled = false;
+    void fillSaves();
+  };
+}
+/** Loads a save to play: this city is kept safe first, and the page reopens on the loaded one. */
+async function loadSlot(row: SlotRow) {
+  const { json, rev } = await fetchSave(row);
+  await secureCity();
+  const race = row.meta.race ?? 'humans', key = saveKeyFor(race);
+  const target = race === START_RACE ? sync : new Sync(race, key);
+  if (target !== sync && target.st.dirty) {
+    // That race's city in play has unsaved changes: keep them as a save of their own.
+    const old = localStorage.getItem(key);
+    if (old) {
+      const o = JSON.parse(old) as GameState;
+      local.put(target.st.slot, { rev: target.st.rev, updated: Date.now(), pending: true,
+        meta: { city: CITY, race, season: season(o), year: year(o), people: o.people, tier: tierOf(o.people), device: deviceName(), saved: Date.now(), label: target.st.label } }, await pack(old));
+    }
+  }
+  localStorage.setItem(key, json);
+  target.switchTo(row.slot, row.pending ? 0 : rev, row.meta.label);
+  if (row.pending) { local.remove(row.slot); target.touch(); }
+  goTo(race);
 }
 
 function goldRows(r: MonthReport) {
@@ -809,6 +1027,9 @@ world = new WorldView({
       running = true; lastT = performance.now();
       if (s.guide >= 0) showGuide();
       else crier(loaded.resumed ? `Welcome back to ${CITY}.` : `Welcome to ${CITY}.`);
+      if (!account() && !localOnly()) void askLogin();
+      else if (booted === 'clash' && sync.clash) showClash(sync.clash);
+      else if (booted === 'adopted') toast(`Loaded the newest ${CITY} from your archive.`);
     }
   },
 });
@@ -847,4 +1068,5 @@ crier(loaded.resumed ? `Welcome back to ${CITY}.` : `Welcome to ${CITY}. Drag to
   },
   /** Jumps to a point in the current month, 0 to 1 (for tests and screenshots). */
   setProgress(p: number) { acc = p * MONTH_MS; },
+  sync, push: () => sync.push(snapshot), save,
 };

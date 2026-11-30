@@ -1,11 +1,19 @@
-// Cloudflare hosting for test builds: serves the built game in dist/ as static files.
+// Cloudflare hosting: the built game in dist/ as static files, plus the small save service
+// in worker/ for /api/* (name-and-code logins and city saves, kept in a D1 database).
 {
   "name": "realmforge",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
   "preview_urls": true,
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "realmforge-saves", "database_id": "173e7329-28d8-42c7-8df4-a2316c1c5527" }
+  ],
+  "observability": { "enabled": true }
 }

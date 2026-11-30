@@ -12,6 +12,8 @@ npm run dev      # local dev server
 npm test         # simulation and map tests
 npm run build    # production build in dist/
 npm run shots    # phone and laptop screenshots of the build (needs Playwright)
+npx wrangler dev # the built game plus the save service, with a local database
+node e2e/api.mjs # save service checks; node e2e/saves.mjs for the phone-to-laptop play-through
 ```
 
 ## How it is built
@@ -24,6 +26,8 @@ npm run shots    # phone and laptop screenshots of the build (needs Playwright)
 | Trees, buildings, WebGL view | `src/render/world.ts` (PixiJS) |
 | Pan and zoom for touch, mouse and keys | `src/render/camera.ts` |
 | Interface | `index.html`, `src/ui/style.css`, `src/main.ts` |
+| Name-and-code login, cloud saves, slots | `src/login.ts`, `src/cloud.ts` |
+| Save service (Cloudflare Worker + D1) | `worker/index.ts`, `wrangler.jsonc` |
 | Art | `public/art/` (made with free Hugging Face models) |
 
 The map only redraws when something moves, to keep phones cool.
