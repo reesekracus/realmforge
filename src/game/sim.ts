@@ -178,7 +178,8 @@ export function stepMonth(s: GameState): MonthReport {
     const posts = count('watch') + count('tower');
     // The pens hold at most four captives for every ten orcs, and only a fed horde goes raiding.
     taken = posts && fed >= 1 && captives < s.people * 0.4 ? roundish(s.people * 0.006, 9) : 0;
-    escaped = spirit0 < INFIGHTING ? roundish(captives * 0.03, 10) : 0;
+    // Low Fear lets them slip away; a starving horde stops feeding its pens, and captives die or flee.
+    escaped = roundish(captives * ((spirit0 < INFIGHTING ? 0.03 : 0) + (fed < 1 ? (1 - fed) * 0.15 : 0)), 10);
     s.captives = Math.max(0, captives + taken - escaped);
     // Below REVOLT a building is put to the torch.
     if (spirit0 < REVOLT && draw(m.seed, s.month, 11) < 0.5) {
@@ -191,7 +192,8 @@ export function stepMonth(s: GameState): MonthReport {
   // Demand meter, 0 to 100: what the city would grow fastest with.
   const freeHomes = homes - s.people;
   const demand = {
-    homes: clamp(70 - freeHomes * 6 + (s.mood - 50) * 0.6),
+    // A fast-breeding race fills empty homes sooner, so the same few free beds mean more need.
+    homes: clamp(70 - freeHomes * 6 * Math.min(1, 0.012 / R.births) + (s.mood - 50) * 0.6),
     markets: clamp((s.people / MARKET_SERVES - markets) * 35 + 20 + (1 - reach.trade) * 40),
     workshops: clamp((idle / Math.max(1, workers)) * 160 + (farms > mills * 4 && sn !== 3 ? 25 : 0)),
   };

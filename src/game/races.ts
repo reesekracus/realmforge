@@ -65,7 +65,7 @@ export const RULES: Record<Race, RaceRules> = {
   orcs: {
     name: 'Orcs', childhood: 48, ageing: 1 / 120, elderDeath: 0.05, elderWinter: 1.5, kidDeath: 0.004, adultDeath: 0.006, hunger: 0.08,
     births: 0.045, food: 1.4, settlers: null, leave: { below: 0, rate: 0, always: 0 },
-    moodSpeed: 0.7, watch: 3, tower: 6, muster: 20, winterMood: -2, start: { people: 56, kids: 18, elders: 4 }, spirit: 'fear',
+    moodSpeed: 0.7, watch: 3, tower: 6, muster: 40, winterMood: -2, start: { people: 56, kids: 18, elders: 4 }, spirit: 'fear',
   },
 };
 

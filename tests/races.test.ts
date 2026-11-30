@@ -50,6 +50,24 @@ describe('each race lives by its own rules', () => {
     expect(runs.orcs.s.captives!).toBeLessThanOrEqual(runs.orcs.s.people * 0.45);
   });
 
+  it('a starving horde loses its captives instead of starving for years', () => {
+    const s = newGame(7, 'orcs'); s.captives = 40; s.stores = 0;
+    s.map.buildings = s.map.buildings.filter((b) => b.type !== 'farm');
+    let fled = 0;
+    for (let i = 0; i < 6; i++) { s.stores = 0; s.mood = 60; fled += stepMonth(s).people.escaped ?? 0; }
+    expect(fled).toBeGreaterThan(10);
+  });
+
+  it('every race keeps growing on a long game, to City, without famine', () => {
+    for (const race of RACES) {
+      const s = newGame(11, race); s.threats = newThreats('standard'); const u: UndoStep[] = [];
+      let hungry = 0;
+      for (let i = 0; i < 40 * 12; i++) { if (i % 2 === 0) play(s, u); if (stepMonth(s).food.fed < 1) hungry++; stepThreats(s); }
+      expect(tierOf(s.people), race).toBe('City');
+      expect(hungry, race).toBeLessThan(24);
+    }
+  }, 60000);
+
   it('orcs with too little Fear fight each other and revolt', () => {
     const s = newGame(7, 'orcs');
     const before = s.people;
