@@ -63,12 +63,18 @@ s.paused = false;
 const undo: UndoStep[] = [];
 /** Set when this page is about to load another city, so the old one is not saved over it. */
 let leaving = false;
-let lastSaved = JSON.stringify(s);
+/** The city itself, leaving out the crier's record and the speed: only real changes need to reach the other devices. */
+const essence = () => JSON.stringify(s, (k, v) => (k === 'log' || k === 'paused' || k === 'speed' || k === 'guide' ? undefined : v));
+let lastSaved = JSON.stringify(s), lastEssence = essence();
 function save() {
   if (leaving) return;
   const j = JSON.stringify(s);
   if (j === lastSaved) return;
-  try { localStorage.setItem(SAVE_KEY, j); lastSaved = j; sync.touch(); } catch { /* storage full or blocked */ }
+  try {
+    localStorage.setItem(SAVE_KEY, j); lastSaved = j;
+    const e = essence();
+    if (e !== lastEssence) { lastEssence = e; sync.touch(); }
+  } catch { /* storage full or blocked */ }
 }
 addEventListener('visibilitychange', () => { if (document.hidden) { save(); void sync.push(snapshot, { keepalive: true }); } });
 setInterval(() => { if (!document.hidden) void sync.push(snapshot); }, 20000);
