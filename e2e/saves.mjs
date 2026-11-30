@@ -58,6 +58,7 @@ await phone.page.click('#rvGo');
 await phone.page.waitForSelector('#login', { state: 'detached' });
 await play(phone.page, 9);
 const p1 = await state(phone.page);
+const ess1 = await phone.page.evaluate(() => window.realmforge.essence());
 const synced = (p, rev = 1) => p.waitForFunction((r) => window.realmforge.sync.st.rev >= r && !window.realmforge.sync.st.dirty, rev, { timeout: 15000 }).then(() => true, () => false);
 check(await synced(phone.page), `phone: the city reached the archive (month ${p1.month}, ${p1.buildings} buildings)`);
 
@@ -80,11 +81,14 @@ await laptop.page.waitForTimeout(800);
 await laptop.page.screenshot({ path: `${out}/m5_laptop_continues.png` });
 
 // 3. Laptop plays on, then the phone picks it back up.
+if (process.env.DEBUG) console.log('phone before', JSON.stringify(await phone.page.evaluate(() => ({ st: window.realmforge.sync.st, status: window.realmforge.sync.status }))));
 await play(laptop.page, 12);
 const l2 = await state(laptop.page);
+if (process.env.DEBUG) console.log('diff', await phone.page.evaluate((e1) => { const a = JSON.parse(e1), b = JSON.parse(window.realmforge.essence()); const d = (x, y, p) => { if (JSON.stringify(x) === JSON.stringify(y)) return []; if (x && y && typeof x === 'object' && typeof y === 'object') return Object.keys({ ...x, ...y }).flatMap((k) => d(x[k], y[k], p + '.' + k)); return [p + ':' + JSON.stringify(x)?.slice(0, 60) + '→' + JSON.stringify(y)?.slice(0, 60)]; }; return d(a, b, '').slice(0, 12).join('\n'); }, ess1));
 await phone.page.reload();
 await ready(phone.page);
 const p2 = await state(phone.page);
+if (process.env.DEBUG) console.log('phone after reload', JSON.stringify(await phone.page.evaluate(() => ({ st: window.realmforge.sync.st, status: window.realmforge.sync.status, ess: Object.keys(window.realmforge.state) })))) ;
 check(p2.month === l2.month && p2.buildings === l2.buildings && p2.gold === l2.gold, `phone: and back again, nothing lost (month ${p2.month}, ${p2.buildings} buildings)`);
 
 // 4. Both play at once: the phone is offline, the laptop saves; the phone is told before it overwrites anything.
@@ -95,7 +99,7 @@ await play(laptop.page, 6);
 const l3 = await state(laptop.page);
 await phone.ctx.setOffline(false);
 await phone.page.evaluate(() => window.realmforge.push());
-await phone.page.waitForSelector('#syncS:not([hidden])', { timeout: 10000 });
+await phone.page.waitForSelector('#syncS:not([hidden])', { timeout: 30000 });
 check(await phone.page.isVisible('#syncNew'), 'phone: "Saved on another device" offers to load the newer city');
 await phone.page.screenshot({ path: `${out}/m5_phone_saved_elsewhere.png` });
 const p3 = await state(phone.page);

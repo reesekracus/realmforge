@@ -20,7 +20,7 @@ import { RACES, RULES, Race, rules } from './game/races';
 import { PathMark, WorldView } from './render/world';
 import { Rectangle } from 'pixi.js';
 import {
-  Clash, SlotMeta, SlotRow, Sync, account, allSaves, deleteSave, deviceName, fetchSave, local, localOnly, newSlotId, pack, saveNew, signOut, when,
+  Clash, SlotMeta, SlotRow, Sync, account, fingerprint, allSaves, deleteSave, deviceName, fetchSave, local, localOnly, newSlotId, pack, saveNew, signOut, when,
 } from './cloud';
 import { showLogin } from './login';
 
@@ -66,6 +66,7 @@ let leaving = false;
 /** The city itself, leaving out the crier's record and the speed: only real changes need to reach the other devices. */
 const essence = () => JSON.stringify(s, (k, v) => (k === 'log' || k === 'paused' || k === 'speed' || k === 'guide' ? undefined : v));
 let lastSaved = JSON.stringify(s), lastEssence = essence();
+if (booted === 'adopted') sync.markSent(fingerprint(lastEssence));
 function save() {
   if (leaving) return;
   const j = JSON.stringify(s);
@@ -73,7 +74,7 @@ function save() {
   try {
     localStorage.setItem(SAVE_KEY, j); lastSaved = j;
     const e = essence();
-    if (e !== lastEssence) { lastEssence = e; sync.touch(); }
+    if (e !== lastEssence) { lastEssence = e; sync.touch(fingerprint(e)); }
   } catch { /* storage full or blocked */ }
 }
 addEventListener('visibilitychange', () => { if (document.hidden) { save(); void sync.push(snapshot, { keepalive: true }); } });
@@ -100,7 +101,7 @@ function metaOf(): SlotMeta {
   captureThumb();
   return { city: CITY, race: s.race ?? 'humans', season: season(s), year: year(s), people: s.people, tier: tierOf(s.people), device: deviceName(), saved: Date.now(), ...(thumb ? { thumb } : {}) };
 }
-function snapshot() { return { json: JSON.stringify(s), meta: metaOf() }; }
+function snapshot() { return { json: JSON.stringify(s), meta: metaOf(), print: fingerprint(essence()) }; }
 /** Leaves for another city (already written to its key), without saving this one over it. */
 function goTo(race: Race) {
   leaving = true;
@@ -1074,5 +1075,5 @@ crier(loaded.resumed ? `Welcome back to ${CITY}.` : `Welcome to ${CITY}. Drag to
   },
   /** Jumps to a point in the current month, 0 to 1 (for tests and screenshots). */
   setProgress(p: number) { acc = p * MONTH_MS; },
-  sync, push: () => sync.push(snapshot), save,
+  sync, push: () => sync.push(snapshot), save, essence: () => essence(),
 };

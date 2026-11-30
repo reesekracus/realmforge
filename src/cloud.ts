@@ -125,7 +125,9 @@ export const local = {
 };
 
 /* ---------- the city being played ---------- */
-export interface SyncState { slot: string; rev: number; dirty: boolean; label?: string; saved?: number; cloudAt?: number }
+export interface SyncState { slot: string; rev: number; dirty: boolean; label?: string; saved?: number; cloudAt?: number; sent?: number }
+/** A quick fingerprint of a city, to tell whether it really differs from the copy last sent. */
+export function fingerprint(text: string) { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193); return h >>> 0; }
 export type Status = 'local' | 'saving' | 'saved' | 'offline' | 'conflict';
 export interface Clash { rev: number; updated: number; meta: SlotMeta }
 
@@ -136,7 +138,7 @@ export class Sync {
   onClash: (c: Clash) => void = () => {};
   onStatus: (s: Status) => void = () => {};
   private busy = false;
-  private again: (() => { json: string; meta: SlotMeta }) | null = null;
+  private again: (() => { json: string; meta: SlotMeta; print?: number }) | null = null;
   private edits = 0;
   private stateKey: string;
 
@@ -148,8 +150,12 @@ export class Sync {
   private keep() { store.set(this.stateKey, this.st); }
   private set(s: Status) { if (this.status !== s) { this.status = s; this.onStatus(s); } }
 
-  /** The city changed and was saved on this device. */
-  touch() { this.edits++; this.st.saved = Date.now(); if (!this.st.dirty) { this.st.dirty = true; } this.keep(); }
+  /** The city changed and was saved on this device; `print` is its fingerprint. */
+  touch(print?: number) {
+    this.edits++; this.st.saved = Date.now();
+    this.st.dirty = print === undefined || print !== this.st.sent;
+    this.keep();
+  }
 
   /** On start: is there a newer copy of this city in the cloud? Loads it if nothing here would be lost. */
   async boot(hasLocal: boolean): Promise<'same' | 'adopted' | 'clash' | 'offline' | 'none'> {
@@ -188,17 +194,17 @@ export class Sync {
   }
 
   /** Copies the city to the cloud if it has changes. */
-  async push(get: () => { json: string; meta: SlotMeta }, opt: { keepalive?: boolean } = {}): Promise<void> {
+  async push(get: () => { json: string; meta: SlotMeta; print?: number }, opt: { keepalive?: boolean } = {}): Promise<void> {
     if (!account() || this.clash) return;
     if (this.busy) { this.again = get; return; }
     if (!this.st.dirty) { await this.flush(); return; }
     this.busy = true; this.set('saving');
     const edits = this.edits;
     try {
-      const { json, meta } = get();
+      const { json, meta, print } = get();
       if (this.st.label) meta.label = this.st.label;
       const r = await api<{ rev: number; updated: number }>('PUT', `/api/saves/${this.st.slot}`, { base: this.st.rev || null, meta, data: await pack(json) }, opt);
-      this.st.rev = r.rev; this.st.cloudAt = r.updated;
+      this.st.rev = r.rev; this.st.cloudAt = r.updated; this.st.sent = print;
       if (this.edits === edits) this.st.dirty = false;
       this.keep(); this.set('saved');
     } catch (e) {
@@ -233,6 +239,8 @@ export class Sync {
     this.st = { ...this.st, slot: newSlotId(), rev: 0, dirty: true, label };
     this.clash = null; this.keep(); this.set('local');
   }
+  /** The city on this device is exactly the copy in the cloud. */
+  markSent(print: number) { this.st.sent = print; this.keep(); }
   /** Switches this device to play another save (its data already written to the city key). */
   switchTo(slot: string, rev: number, label?: string) {
     this.st = { slot, rev, dirty: false, label, saved: Date.now() };
