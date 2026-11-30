@@ -7,7 +7,7 @@ const call = async (method, path, body, token) => {
   const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, body: await r.json().catch(() => null) };
 };
-const name = `Test ${Math.random().toString(36).slice(2, 8)}`;
+const name = `QA ${Math.random().toString(36).slice(2, 8)}`;
 
 const made = await call('POST', '/api/join', { mode: 'create', name, code: '1234' });
 check(made.status === 201 && made.body.token, 'a new name and code makes a login');

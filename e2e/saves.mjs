@@ -39,7 +39,7 @@ async function play(p, months) {
   await p.evaluate(() => window.realmforge.push());
 }
 
-const name = `Greg ${Math.random().toString(36).slice(2, 6)}`, code = '4719';
+const name = `QA ${Math.random().toString(36).slice(2, 6)}`, code = '4719';
 
 // 1. Phone, first launch: the login.
 const phone = await open('phone');
@@ -56,6 +56,8 @@ await phone.page.screenshot({ path: `${out}/m5_phone_write_down.png` });
 await phone.page.check('#rvWrote');
 await phone.page.click('#rvGo');
 await phone.page.waitForSelector('#login', { state: 'detached' });
+// The login finishes by uploading the new realm and resuming time.
+await phone.page.waitForFunction(() => document.querySelector('#toastT')?.textContent.includes('founded'), null, { timeout: 20000 });
 await play(phone.page, 9);
 const p1 = await state(phone.page);
 const ess1 = await phone.page.evaluate(() => window.realmforge.essence());
