@@ -49,7 +49,7 @@ export function fertility(m: GameMap): Float32Array {
   }
   for (let i = 0; i < n * n; i++) {
     const x = i % n, y = (i / n) | 0;
-    f[i] = 0.72 + noise(x, y) * 0.4 + Math.max(0, 5 - dist[i]) * 0.04;
+    f[i] = (0.72 + noise(x, y) * 0.4 + Math.max(0, 5 - dist[i]) * 0.04) * (m.soil ?? 1);
   }
   fertCache.set(m, f);
   return f;

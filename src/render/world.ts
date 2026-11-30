@@ -13,6 +13,7 @@ const ART = 'art/';
 /** Footprint width of each building in tiles, matched to the painted art. */
 const WIDTH: Record<BuildingType, number> = {
   cottage: 1, farm: 1.15, market: 1, smithy: 1.1, mill: 1.15, watch: 0.9, keep: 1.7, chapel: 1.2, tower: 1.1, shrine: 1.1,
+  mshaft: 1.15, mhall: 1.1, ore: 0.95, gems: 0.9, sdoor: 0.9,
 };
 
 export interface WorldOptions {

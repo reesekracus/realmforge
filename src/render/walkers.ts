@@ -72,7 +72,7 @@ export class Walkers {
     const works = standing.filter((b) => b.type !== 'cottage');
     const kindFor = (b: Building | null, i: number): FolkKind => {
       if (!b) return i % 3 === 0 ? 'child' : 'woman';
-      return ({ farm: 'farmer', mill: 'farmer', smithy: 'smith', market: 'merchant', watch: 'watch', tower: 'watch', keep: 'woman', chapel: 'woman', shrine: 'woman', cottage: 'woman' } as const)[b.type];
+      return ({ farm: 'farmer', mill: 'farmer', smithy: 'smith', market: 'merchant', watch: 'watch', tower: 'watch', keep: 'woman', chapel: 'woman', shrine: 'woman', cottage: 'woman' } as Partial<Record<string, FolkKind>>)[b.type] ?? 'smith';
     };
     for (let i = this.list.length; i < want; i++) {
       const home = homes[(i * 7) % homes.length];

@@ -1,6 +1,7 @@
 import { tierOf } from '../src/game/catalog';
+import { welcome } from '../src/game/sim';
 import { BuildingType } from '../src/game/map';
-import { GameState, placeBuilding, placeRoad, rebuild, rebuildCost, UndoStep, whyNot } from '../src/game/state';
+import { GameState, demolish, placeBuilding, placeRoad, rebuild, rebuildCost, UndoStep, whyNot } from '../src/game/state';
 
 /** A simple player who follows the demand meter and the advisers, nothing scripted. */
 export function play(s: GameState, undo: UndoStep[]) {
@@ -24,16 +25,48 @@ export function play(s: GameState, undo: UndoStep[]) {
       const path = Array.from({ length: len }, (_, k) => ({ x: (i % n) + dx * (k + 1), y: ((i / n) | 0) + dy * (k + 1) }));
       if (path.every((p) => ['', 'Not enough gold'].includes(whyNot(s, 'road', p.x, p.y)))) { placeRoad(s, path, undo); return true; }
     }
+    // Hemmed in: pull down one cottage that blocks the way into open land, as a player would.
+    for (const i of roads) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const path = Array.from({ length: 6 }, (_, k) => ({ x: (i % n) + dx * (k + 1), y: ((i / n) | 0) + dy * (k + 1) }));
+      const first = s.map.tiles[path[0].y * n + path[0].x];
+      if (!first || first.b < 0 || s.map.buildings[first.b].type !== 'cottage') continue;
+      if (!path.slice(1).every((p) => ['', 'Not enough gold'].includes(whyNot(s, 'road', p.x, p.y)))) continue;
+      demolish(s, path[0].x, path[0].y, undo); placeRoad(s, path, undo); return true;
+    }
     return false;
   };
   const r = s.report;
   if (!r) return;
+  // Newcomers are welcome when there is room for them.
+  if (s.offer && s.report && s.report.homes - s.people >= s.offer.n) welcome(s);
+  /** Dwarves: build in the Deep, digging new galleries when there is no room beside a tunnel. */
+  const deep = (t: BuildingType) => {
+    const d = s.deep;
+    if (!d) return false;
+    s.layer = 'deep';
+    try {
+      for (let i = 0; i < d.tiles.length; i++) { const x = i % d.size, y = (i / d.size) | 0; if (!whyNot(s, t, x, y)) return !!placeBuilding(s, t, x, y, undo); }
+      if (s.gold < 80) return false;
+      // Dig a short gallery from a tunnel tile into unexplored rock, towards the dark.
+      const ends = d.tiles.map((tt, i) => (tt.g === 'road' ? i : -1)).filter((i) => i >= 0);
+      for (let k = 0; k < ends.length; k++) {
+        const i = ends[(k * 7 + s.month) % ends.length];
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const path = Array.from({ length: 4 }, (_, j) => ({ x: (i % d.size) + dx * (j + 1), y: ((i / d.size) | 0) + dy * (j + 1) }));
+          if (path.every((p) => d.tiles[p.y * d.size + p.x]?.g === 'rock' && !d.tiles[p.y * d.size + p.x].seal && d.tiles[p.y * d.size + p.x].b < 0) && placeRoad(s, path, undo)) return true;
+        }
+      }
+      return false;
+    } finally { s.layer = 'surface'; }
+  };
   for (const b of s.map.buildings) if (b.ruin && s.gold > rebuildCost(b.type) + 100) rebuild(s, b.x, b.y, undo);
   // The Steward's advice: with full coffers, ease the tithe.
   if (s.race !== 'orcs' && s.gold > 1500 && s.tithe > 6) s.tithe--;
   const winterNeed = r.food.eaten * 1.15;
   const grows = r.food.farms * 30 * r.food.soil * 0.85;
-  for (let k = 0, short = grows < winterNeed || (s.month > 36 && s.month % 12 < 9 && s.stores < r.food.eaten * 2); short && k < 3; k++) build('farm');
+  const short = grows + (r.food.mushrooms ?? 0) + (r.food.bought ?? 0) < winterNeed || (s.month > 36 && s.month % 12 < 9 && s.stores < r.food.eaten * 2);
+  for (let k = 0; short && k < 3; k++) if (!(s.deep && deep('mhall'))) build('farm');
+  if (s.deep && s.gold < 600 && s.month % 6 === 0) deep('mshaft');
   if (r.demand.homes > 35) { build('cottage'); build('cottage'); }
   if (r.demand.markets > 50) build('market');
   if (tierOf(s.people) !== 'Hamlet' && (r.reach.safety < 0.8 || s.people > s.map.buildings.filter((b) => b.type === 'watch').length * 150)) build('watch');

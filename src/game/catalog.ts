@@ -1,6 +1,8 @@
 import { BuildingType } from './map';
+import { NAMES } from './peoples';
+import type { Race } from './races';
 
-export type Category = 'village' | 'roads' | 'homes' | 'markets' | 'workshops' | 'defense' | 'aether';
+export type Category = 'village' | 'roads' | 'homes' | 'markets' | 'workshops' | 'defense' | 'aether' | 'deep';
 export type Tier = 'Hamlet' | 'Village' | 'Town' | 'City' | 'Free City';
 
 export interface BuildDef {
@@ -20,7 +22,18 @@ export interface BuildDef {
   bank?: boolean;
   /** Helps in the simulation, shown on the info sheet. */
   does: string;
+  /** Built in the dwarves' Deep, not on the surface. */
+  deep?: boolean;
+  /** Found in the rock; cannot be built or pulled down. */
+  found?: boolean;
 }
+
+/** Gold a month from a fully worked mine shaft on each kind of seam. */
+export const MINE = { ore: 22, gems: 45 } as const;
+/** Glowcaps from a fully worked mushroom hall each month. */
+export const MUSHROOMS = 26;
+/** Food a dwarven Trade hall buys from lowland traders each month, and the gold it costs. */
+export const TRADE_FOOD = 30, TRADE_PRICE = 1;
 
 /** What the human player can build. Other races rename and reshape these later. */
 export const BUILD: Record<BuildingType | 'road', BuildDef> = {
@@ -35,9 +48,21 @@ export const BUILD: Record<BuildingType | 'road', BuildDef> = {
   chapel: { name: 'Chapel', cost: 200, cat: 'village', desc: 'Faith and calm', tier: 'Town', jobs: 2, upkeep: 4, does: 'Lifts the mood of homes within 11 tiles.' },
   tower: { name: 'Wall tower', cost: 160, cat: 'defense', desc: 'Archers guard the walls', tier: 'City', jobs: 4, upkeep: 8, does: 'Defends the walls. Arrives with threats.' },
   shrine: { name: 'Shrine-stone', cost: 180, cat: 'aether', desc: 'Draws aether from the ley', tier: 'Town', upkeep: 3, does: 'Draws aether from the ley and calms homes within 7 tiles.' },
+  mshaft: { name: 'Mine shaft', cost: 110, cat: 'deep', deep: true, desc: 'Mines a seam beside it', jobs: 4, upkeep: 2, does: `Mines the gold or gem seam beside it: ${MINE.ore} gold a month from gold, ${MINE.gems} from gems, when fully worked.` },
+  mhall: { name: 'Mushroom hall', cost: 90, cat: 'deep', deep: true, desc: 'Glowcaps feed the hold', jobs: 3, upkeep: 1, does: `Grows ${MUSHROOMS} glowcaps a month in every season, winter too.` },
+  ore: { name: 'Gold seam', cost: 0, cat: 'deep', deep: true, found: true, desc: '', does: 'A seam of gold in the rock. Sink a mine shaft beside it.' },
+  gems: { name: 'Gem seam', cost: 0, cat: 'deep', deep: true, found: true, desc: '', does: 'Rubies and moonstones in the rock. A mine shaft beside it earns twice what gold does.' },
+  sdoor: { name: 'The Sealed Door', cost: 0, cat: 'deep', deep: true, found: true, desc: '', does: 'Carved with runes older than the hold: “Let what sleeps below stay sleeping.”' },
 };
 
-export const BUILDABLE = (Object.keys(BUILD) as (BuildingType | 'road')[]).filter((k) => k !== 'keep');
+/** A building as a race knows it: its own name and telling, and any rule of its own. */
+export function def(race: Race | undefined, type: BuildingType | 'road', deep = false): BuildDef {
+  if (type === 'road' && deep) return { ...BUILD.road, name: 'Tunnel', cost: 8, desc: 'Dig through the rock', does: 'Digs a gallery. Every hall and shaft needs a tunnel beside it, and each tunnel lights the rock within 2 tiles.' };
+  const n = race ? NAMES[race][type] : undefined;
+  return n ? { ...BUILD[type], ...n } : BUILD[type];
+}
+
+export const BUILDABLE = (Object.keys(BUILD) as (BuildingType | 'road')[]).filter((k) => k !== 'keep' && !BUILD[k].found);
 
 export const CATEGORIES: [Category, string, string][] = [
   ['village', 'star', 'Village'], ['roads', 'road', 'Roads'], ['homes', 'home', 'Homes'], ['markets', 'market', 'Markets'],

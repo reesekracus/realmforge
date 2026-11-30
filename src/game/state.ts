@@ -1,5 +1,5 @@
-import { BUILD, CLEAR_COST, tierOf, tierRank } from './catalog';
-import { Building, BuildingType, GameMap, Tile, generateHumanMap, tileAt } from './map';
+import { BUILD, CLEAR_COST, def, tierOf, tierRank } from './catalog';
+import { Building, BuildingType, GameMap, Tile, generateDeep, generateMap, reveal, tileAt } from './map';
 import { ThreatState, newThreats } from './threats';
 import { Race, RULES } from './races';
 
@@ -36,14 +36,26 @@ export interface GameState {
   captives?: number;
   /** Forest tiles cleared for building since the founding (elves mourn them). */
   felled?: number;
+  /** Dwarves only: the mine level under the hold. */
+  deep?: GameMap;
+  /** Which level the player is looking at and building on (dwarves). Not part of the city itself. */
+  layer?: 'surface' | 'deep';
+  /** Orcs only: the Warlord walks the pits until this month. */
+  warlord?: number;
+  /** Folk of other races who have settled here, counted among the people. */
+  kin?: Partial<Record<Race, number>>;
+  /** A band of another race asking to settle, until the month it moves on. */
+  offer?: { race: Race; n: number; until: number } | null;
+  /** The month the last band asked, for spacing them out. */
+  asked?: number;
 }
 
 export interface News { m: number; text: string; x?: number; y?: number; kind?: '' | 'danger' | 'omen' }
 
 export interface MonthReport {
   homes: number; workers: number; jobs: number; staffing: number;
-  food: { grown: number; eaten: number; fed: number; farms: number; soil: number; millBonus: number; toolBonus: number; season: number };
-  gold: { tithe: number; fees: number; upkeep: number; roads: number; firewood: number; net: number };
+  food: { grown: number; eaten: number; fed: number; farms: number; soil: number; millBonus: number; toolBonus: number; season: number; mushrooms?: number; bought?: number };
+  gold: { tithe: number; fees: number; upkeep: number; roads: number; firewood: number; net: number; mines?: number; trade?: number };
   people: { births: number; settlers: number; deaths: number; leaving: number; grownUp: number; kids: number; adults: number; elders: number; families: number; cold?: number; captives?: number; taken?: number; escaped?: number; revolt?: [number, number] | null };
   /** Share of homes within reach of a market, the Watch, and a chapel or shrine. */
   reach: { trade: number; safety: number; faith: number };
@@ -52,11 +64,13 @@ export interface MonthReport {
 }
 
 export function newGame(seed = 7, race: Race = 'humans'): GameState {
-  const map = generateHumanMap(seed);
+  const map = generateMap(race, seed);
+  const keep = map.buildings.find((b) => b.type === 'keep')!;
   const st = RULES[race].start;
   return {
     version: 1, map, gold: 1000, people: st.people, kids: st.kids, elders: st.elders, stores: 260, mood: 70, tithe: 10, month: 0, speed: 1, paused: false, guide: 0, report: null, threats: newThreats(),
     race, ...(race === 'orcs' ? { captives: 0 } : {}), felled: 0,
+    ...(race === 'dwarves' ? { deep: generateDeep(seed, map.size, keep) } : {}),
   };
 }
 
@@ -67,18 +81,38 @@ export const year = (s: GameState) => Math.floor(s.month / 12) + 1;
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const isRoad = (t?: Tile) => !!t && (t.g === 'road' || t.g === 'bridge');
 
+/** The level being built on: the Deep when a dwarf player is looking at it, else the surface. */
+export const inDeep = (s: GameState) => s.layer === 'deep' && !!s.deep;
+export const mapOf = (s: GameState) => (inDeep(s) ? s.deep! : s.map);
+/** A building or road as this realm knows it, on the level in view. */
+export const defOf = (s: GameState, tool: Tool) => def(s.race, tool, inDeep(s) && tool === 'road');
+
 /** Gold needed to place `tool` at x,y (including clearing trees), or Infinity off the map. */
 export function costAt(s: GameState, tool: Tool, x: number, y: number) {
-  const t = tileAt(s.map, x, y);
+  const t = tileAt(mapOf(s), x, y);
   if (!t) return Infinity;
-  return BUILD[tool].cost + (t.g === 'forest' ? CLEAR_COST : 0);
+  return defOf(s, tool).cost + (t.g === 'forest' ? CLEAR_COST : 0);
+}
+
+/** The seam a new mine shaft at x,y would work: one beside it that no other shaft works yet. */
+export function seamFor(m: GameMap, x: number, y: number): Building | null {
+  for (const [dx, dy] of N4) {
+    const t = tileAt(m, x + dx, y + dy);
+    const b = t && t.b >= 0 ? m.buildings[t.b] : null;
+    if (!b || (b.type !== 'ore' && b.type !== 'gems')) continue;
+    const taken = N4.some(([ex, ey]) => { const o = tileAt(m, b.x + ex, b.y + ey); return !!o && o.b >= 0 && m.buildings[o.b].type === 'mshaft' && !(b.x + ex === x && b.y + ey === y); });
+    if (!taken) return b;
+  }
+  return null;
 }
 
 /** Why `tool` can't go at x,y, in plain words, or '' when it can. */
 export function whyNot(s: GameState, tool: Tool, x: number, y: number): string {
-  const m = s.map, t = tileAt(m, x, y);
+  const m = mapOf(s), t = tileAt(m, x, y);
   if (!t) return 'Off the map';
-  const d = BUILD[tool];
+  const d = defOf(s, tool);
+  if (inDeep(s)) return whyNotDeep(s, m, tool, x, y);
+  if (d.deep) return 'Only in the Deep';
   if (d.tier && tierRank(tierOf(s.people)) < tierRank(d.tier)) return `Unlocks at ${d.tier}`;
   if (t.g === 'water') return 'On water';
   if (t.b >= 0) return 'Already built here';
@@ -97,6 +131,22 @@ export function whyNot(s: GameState, tool: Tool, x: number, y: number): string {
   return '';
 }
 
+function whyNotDeep(s: GameState, m: GameMap, tool: Tool, x: number, y: number): string {
+  const t = tileAt(m, x, y)!, d = defOf(s, tool);
+  if (tool !== 'road' && !d.deep) return 'Only on the surface';
+  if (t.seal) return 'Bedrock: the way on is through the Sealed Door';
+  if (!t.lit) return 'Unexplored rock: dig towards it';
+  if (t.b >= 0) return m.buildings[t.b].type === 'sdoor' ? 'The Sealed Door' : BUILD[m.buildings[t.b].type].found ? 'A seam: build a shaft beside it' : 'Already built here';
+  if (tool === 'road') {
+    if (t.g === 'road') return 'Already a tunnel';
+  } else if (t.g === 'road') return 'On a tunnel';
+  if (x <= 0 || y <= 0 || x >= m.size - 1 || y >= m.size - 1) return 'Too close to the edge';
+  if (!N4.some(([dx, dy]) => isRoad(tileAt(m, x + dx, y + dy)))) return tool === 'road' ? 'Dig from a tunnel' : 'Needs a tunnel next to it';
+  if (tool === 'mshaft' && !seamFor(m, x, y)) return 'Needs a seam beside it';
+  if (s.gold < costAt(s, tool, x, y)) return 'Not enough gold';
+  return '';
+}
+
 /** Rebuilds every tile's building index from the building list. */
 export function reindex(m: GameMap) {
   for (const t of m.tiles) t.b = -1;
@@ -107,18 +157,19 @@ export function reindex(m: GameMap) {
  * One undoable action: the tiles it touched as they were, the building list before, and the gold it
  * spent (negative for a refund). Undo gives back only that gold, so months that passed since keep their income.
  */
-export interface UndoStep { tiles: [number, Tile][]; buildings: Building[]; gold: number; label: string }
+export interface UndoStep { tiles: [number, Tile][]; buildings: Building[]; gold: number; label: string; deep?: boolean }
 
-export interface Change { tiles: number[]; label: string }
+export interface Change { tiles: number[]; label: string; deep?: boolean; found?: Building[] }
 
 function snapshot(s: GameState, idx: number[], label: string, spent: number): UndoStep {
-  return { tiles: idx.map((i) => [i, { ...s.map.tiles[i] }]), buildings: s.map.buildings.map((b) => ({ ...b })), gold: spent, label };
+  const m = mapOf(s);
+  return { tiles: idx.map((i) => [i, { ...m.tiles[i] }]), buildings: m.buildings.map((b) => ({ ...b })), gold: spent, label, ...(inDeep(s) ? { deep: true } : {}) };
 }
 
 /** Places one building. Returns the tiles that changed, or null if it can't go there. */
 export function placeBuilding(s: GameState, type: BuildingType, x: number, y: number, undo: UndoStep[]): Change | null {
   if (whyNot(s, type, x, y)) return null;
-  const m = s.map, i = y * m.size + x, t = m.tiles[i];
+  const m = mapOf(s), i = y * m.size + x, t = m.tiles[i];
   // A farmstead ploughs up to three open neighbours.
   const fields: number[] = [];
   if (type === 'farm') {
@@ -128,13 +179,14 @@ export function placeBuilding(s: GameState, type: BuildingType, x: number, y: nu
     }
   }
   const cost = costAt(s, type, x, y);
-  undo.push(snapshot(s, [i, ...fields], BUILD[type].name, cost));
+  const name = defOf(s, type).name;
+  undo.push(snapshot(s, [i, ...fields], name, cost));
   s.gold -= cost;
   if (t.g === 'forest') { t.g = 'grass'; s.felled = (s.felled ?? 0) + 1; }
   t.b = m.buildings.length;
   m.buildings.push({ type, x, y });
   for (const f of fields) m.tiles[f].g = 'field';
-  return { tiles: [i, ...fields], label: BUILD[type].name };
+  return { tiles: [i, ...fields], label: name, ...(inDeep(s) ? { deep: true } : {}) };
 }
 
 /** Tiles on an L-shaped path from a to b: along x first, then y. */
@@ -148,10 +200,32 @@ export function roadPath(a: { x: number; y: number }, b: { x: number; y: number 
 
 /** Lays road on every buildable tile of a path, as one undo step. Bridges are not built by the player yet. */
 export function placeRoad(s: GameState, path: { x: number; y: number }[], undo: UndoStep[]): Change | null {
-  const m = s.map;
-  const ok = path.filter((p) => whyNotRoadIgnoringGold(s, p.x, p.y) === '');
+  const m = mapOf(s), deep = inDeep(s);
   let total = 0;
   const take: number[] = [];
+  if (deep) {
+    // Tunnels are dug one after another along the path, so each new one opens the way for the next.
+    const before = m.tiles.map((t) => ({ ...t }));
+    const found: Building[] = [];
+    for (const p of path) {
+      if (whyNotRoadIgnoringGold(s, p.x, p.y) !== '') continue;
+      const c = costAt(s, 'road', p.x, p.y);
+      if (total + c > s.gold) break;
+      total += c; take.push(p.y * m.size + p.x); m.tiles[p.y * m.size + p.x].g = 'road';
+      found.push(...reveal(m, p.x, p.y));
+    }
+    if (!take.length) return null;
+    // Undo puts back every tile the digging lit, too.
+    const touched = new Set(take);
+    m.tiles.forEach((t, i) => { if (t.lit !== before[i].lit) touched.add(i); });
+    const after = [...touched].map((i) => [i, { ...m.tiles[i] }] as [number, Tile]);
+    for (const i of touched) m.tiles[i] = { ...before[i] };
+    undo.push(snapshot(s, [...touched], take.length > 1 ? `${take.length} tunnels` : 'Tunnel', total));
+    for (const [i, t] of after) m.tiles[i] = t;
+    s.gold -= total;
+    return { tiles: [...touched], label: 'Tunnel', deep: true, found };
+  }
+  const ok = path.filter((p) => whyNotRoadIgnoringGold(s, p.x, p.y) === '');
   for (const p of ok) { const c = costAt(s, 'road', p.x, p.y); if (total + c > s.gold) break; total += c; take.push(p.y * m.size + p.x); }
   if (!take.length) return null;
   undo.push(snapshot(s, take, take.length > 1 ? `${take.length} roads` : 'Road', total));
@@ -166,32 +240,35 @@ function whyNotRoadIgnoringGold(s: GameState, x: number, y: number) {
 }
 
 /** Gold back when demolishing: half the cost. */
-export const refund = (type: Tool) => Math.floor(BUILD[type].cost / 2);
+export const refund = (type: Tool, deep = false) => Math.floor(def(undefined, type, deep).cost / 2);
 
 export function demolish(s: GameState, x: number, y: number, undo: UndoStep[]): Change | null {
-  const m = s.map, i = y * m.size + x, t = m.tiles[i];
+  const m = mapOf(s), i = y * m.size + x, t = m.tiles[i], deep = inDeep(s);
   if (!t || x < 0 || y < 0 || x >= m.size || y >= m.size) return null;
   if (t.b >= 0) {
-    const b = m.buildings[t.b];
-    if (b.type === 'keep') return null;
+    const b = m.buildings[t.b], name = defOf(s, b.type).name;
+    if (b.type === 'keep' || BUILD[b.type].found) return null;
     const back = b.ruin ? 0 : refund(b.type);
-    undo.push(snapshot(s, [i], b.ruin ? 'Clear ruins' : `Demolish ${BUILD[b.type].name}`, -back));
+    undo.push(snapshot(s, [i], b.ruin ? 'Clear ruins' : `Demolish ${name}`, -back));
     m.buildings.splice(t.b, 1);
     reindex(m);
     s.gold += back;
-    return { tiles: [i], label: b.ruin ? 'Ruins' : BUILD[b.type].name };
+    return { tiles: [i], label: b.ruin ? 'Ruins' : name, ...(deep ? { deep } : {}) };
   }
   if (t.g === 'road') {
-    undo.push(snapshot(s, [i], 'Remove road', -refund('road')));
-    t.g = 'grass';
-    s.gold += refund('road');
-    return { tiles: [i], label: 'Road' };
+    // A tunnel can be filled in, but not the gallery under the gate.
+    const back = refund('road', deep);
+    undo.push(snapshot(s, [i], deep ? 'Fill tunnel' : 'Remove road', -back));
+    t.g = deep ? 'rock' : 'grass';
+    s.gold += back;
+    return { tiles: [i], label: deep ? 'Tunnel' : 'Road', ...(deep ? { deep } : {}) };
   }
   return null;
 }
 
 /** Gold to rebuild a burned building: half what it cost new. */
 export const rebuildCost = (type: BuildingType) => Math.ceil(BUILD[type].cost / 2);
+void BUILD;
 
 /** Rebuilds a ruin where it stands. */
 export function rebuild(s: GameState, x: number, y: number, undo: UndoStep[]): Change | null {
@@ -200,23 +277,24 @@ export function rebuild(s: GameState, x: number, y: number, undo: UndoStep[]): C
   const b = s.map.buildings[t.b];
   if (!b.ruin || s.gold < rebuildCost(b.type)) return null;
   const cost = rebuildCost(b.type);
-  undo.push(snapshot(s, [y * s.map.size + x], `Rebuild ${BUILD[b.type].name}`, cost));
+  undo.push(snapshot(s, [y * s.map.size + x], `Rebuild ${def(s.race, b.type).name}`, cost));
   s.gold -= cost;
   b.ruin = false;
-  return { tiles: [y * s.map.size + x], label: BUILD[b.type].name };
+  return { tiles: [y * s.map.size + x], label: def(s.race, b.type).name };
 }
 
 export function undoLast(s: GameState, undo: UndoStep[]): Change | null {
   const u = undo.pop();
   if (!u) return null;
+  const m = u.deep && s.deep ? s.deep : s.map;
   for (const [i, t] of u.tiles) {
-    if (t.g === 'forest' && s.map.tiles[i].g !== 'forest') s.felled = Math.max(0, (s.felled ?? 0) - 1);
-    s.map.tiles[i] = { ...t };
+    if (t.g === 'forest' && m.tiles[i].g !== 'forest') s.felled = Math.max(0, (s.felled ?? 0) - 1);
+    m.tiles[i] = { ...t };
   }
-  s.map.buildings = u.buildings;
-  reindex(s.map);
+  m.buildings = u.buildings;
+  reindex(m);
   s.gold += u.gold;
-  return { tiles: u.tiles.map(([i]) => i), label: u.label };
+  return { tiles: u.tiles.map(([i]) => i), label: u.label, ...(u.deep ? { deep: true } : {}) };
 }
 
-export const countOf = (s: GameState, type: BuildingType) => s.map.buildings.reduce((n, b) => n + (b.type === type && !b.ruin ? 1 : 0), 0);
+export const countOf = (s: GameState, type: BuildingType) => [...s.map.buildings, ...(s.deep?.buildings ?? [])].reduce((n, b) => n + (b.type === type && !b.ruin ? 1 : 0), 0);

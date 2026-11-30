@@ -71,6 +71,8 @@ export const RULES: Record<Race, RaceRules> = {
 
 /** Fear below which orcs turn on each other, and below which they revolt. */
 export const INFIGHTING = 30, REVOLT = 15;
+/** Fear above which orcs flee into the wastes and captives revolt. */
+export const TERROR = 85;
 /** A dwarf treasury is "full" from this much gold; settlers come to a rich hold. */
 export const FULL_TREASURY = 500;
 
