@@ -54,7 +54,8 @@ function load(name: string): Promise<AudioBuffer | null> {
   if (!p) {
     p = fetch(`audio/sfx/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
       .then((b) => new Promise<AudioBuffer>((ok, no) => ctx!.decodeAudioData(b, ok, no)))
-      .catch(() => null);
+      // A failed load is forgotten, so the next play tries again (a phone may have been between masts).
+      .catch(() => { buffers.delete(name); return null; });
     buffers.set(name, p);
   }
   return p;
@@ -100,16 +101,20 @@ function setMood(m: Mood, race: string) {
 
 /* ---------- ambience ---------- */
 const beds = new Map<Bed, { src: AudioBufferSourceNode; gain: GainNode }>();
+/** The level each bed should be at now, so one that finishes loading after the scene moved on starts at the new level. */
+const wanted = new Map<Bed, number>();
 let chirps = 0;
 async function bed(name: Bed, level: number) {
   if (!ctx) return;
+  wanted.set(name, level);
   const have = beds.get(name), t = ctx.currentTime;
   if (have) { have.gain.gain.setTargetAtTime(level, t, 1.2); return; }
   if (level <= 0) return;
   const b = await load(name);
-  if (!b || !ctx || beds.has(name)) return;
+  const now = wanted.get(name) ?? 0;
+  if (!b || !ctx || beds.has(name) || now <= 0) return;
   const src = ctx.createBufferSource(); src.buffer = b; src.loop = true;
-  const gain = ctx.createGain(); gain.gain.value = 0; gain.gain.setTargetAtTime(level, ctx.currentTime, 1.5);
+  const gain = ctx.createGain(); gain.gain.value = 0; gain.gain.setTargetAtTime(now, ctx.currentTime, 1.5);
   src.connect(gain).connect(ambBus); src.start(0, Math.random() * b.duration);
   beds.set(name, { src, gain });
 }
@@ -121,7 +126,7 @@ function ambience(sc: Scene) {
     : { amb_river: sc.race === 'elves' ? 0.5 : 0.4, ...(sc.season === 2 ? { amb_rain: 0.25 } : {}) };
   // The town's own murmur grows with it.
   if (!sc.deep && sc.people > 60) want.amb_market = Math.min(0.45, sc.people / 2500);
-  for (const k of new Set<Bed>([...beds.keys(), ...(Object.keys(want) as Bed[])])) void bed(k, want[k] ?? 0);
+  for (const k of new Set<Bed>([...beds.keys(), ...wanted.keys(), ...(Object.keys(want) as Bed[])])) void bed(k, want[k] ?? 0);
 }
 /** Now and then a bird, or a crow over the orcs. */
 function chirp() {
