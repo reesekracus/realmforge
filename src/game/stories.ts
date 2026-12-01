@@ -71,7 +71,7 @@ export function storyFor(s: GameState, b: Building): Story {
     : mood >= 35 ? 'There is grumbling at their table these days.'
     : race === 'elves' ? 'They speak of the white ships, and of sailing West.' : race === 'dwarves' ? 'They speak of other holds, where the stone is kinder.' : 'They talk of packing the cart and leaving.';
 
-  if (b.type === 'cottage' || b.type === 'farm') {
+  if (b.type === 'cottage' || b.type === 'farm' || b.type === 'treeloft') {
     const full = r ? Math.min(1, s.people / Math.max(1, r.homes)) : 1;
     // Elves have few children; orcs whole litters.
     const many = race === 'elves' ? 1.2 : race === 'orcs' ? 4.5 : race === 'dwarves' ? 2 : 3;
@@ -94,6 +94,7 @@ export function storyFor(s: GameState, b: Building): Story {
     const lv = b.type === 'cottage' ? b.lvl ?? 1 : 1;
     if (lv === 3) lines.push(race === 'orcs' ? 'The biggest den on the street. Others keep clear of it.' : 'One of the finest homes in town, with glass in the windows.');
     else if (lv === 2) lines.push(race === 'orcs' ? 'They have dug the den out wider and roofed it with hides.' : 'They have built on a second floor, and taken in kin.');
+    if (b.type === 'treeloft') lines.push('Their rooms wind up through the living boughs; the tree still grows around them.');
     lines.push(feel);
     return { title: I.family(family), people, lines };
   }
@@ -113,6 +114,9 @@ export function storyFor(s: GameState, b: Building): Story {
       hunt: `${keeper} knows every deer trail in the wood.`, fishery: `${keeper} mends the nets at dawn and sells the catch by noon.`, orchard: `${keeper} prunes the trees and guards the apples from the boys.`,
       bakery: `${keeper} has the ovens lit before the cock crows.`, timber: `${keeper} saws the beams for half the houses in ${I.city}.`, quarry: `${keeper} cuts stone blocks as square as a die.`,
       post: `${keeper} weighs the caravans' goods and counts the coin.`, barracks: `Captain ${keeper} drills the garrison every morning.`,
+      tollbridge: `${keeper} takes a penny from every cart that crosses.`, harbour: `${keeper} counts the barges in at dawn and out at dusk.`,
+      guildhall: `Guildmaster ${keeper} sets the prices, and the masters grumble.`, tourney: `${keeper} keeps the lists. Knights ride in from three valleys for the summer tourney.`,
+      wonder: `Master mason ${keeper} has worked on the Cathedral since ${he} was an apprentice.`,
     },
     elves: {
       keep: `The Lady of the wood holds court beneath the moon. ${keeper} keeps her counsel.`,
@@ -125,6 +129,9 @@ export function storyFor(s: GameState, b: Building): Story {
       hunt: `${keeper} takes only what the wood can spare.`, fishery: `${keeper} sings to the fish, and the fish come.`, orchard: `${keeper} has tended these silver trees since before the town had a name.`,
       bakery: `${keeper} bakes honeycakes that keep for a month on the road.`, quarry: `${keeper} asks the stone's leave before cutting it.`,
       post: `${keeper} greets the traders of the far shores.`, barracks: `${keeper} leads the Wardens of the wood.`,
+      windfall: `${keeper} gathers only what the storms bring down.`, wardens: `${keeper} ranges the woods for weeks and comes back with news before the crows.`,
+      leygrove: `${keeper} sits among the old trees and listens to the ley.`, quay: `${keeper} keeps the white ships ready. ${r?.people.leaving ? `${r.people.leaving} sailed West this month, with songs.` : 'No one has sailed this season.'}`,
+      wonder: `${keeper} has sung to the Starbloom Tree every dawn for three hundred years.`,
     },
     dwarves: {
       keep: `The lord of the hold sits at the Mountain gate. ${keeper} keeps the ledgers, and the grudges.`,
@@ -138,6 +145,8 @@ export function storyFor(s: GameState, b: Building): Story {
       hunt: `${keeper} brings down mountain goats with a crossbow.`, fishery: `${keeper} curses the cold and empties the traps.`, orchard: `${keeper} grows mushrooms as big as a shield.`,
       bakery: `${keeper} bakes rye bread hard enough to break a tooth.`, timber: `${keeper} picks the straightest pines for the mine props.`, quarry: `${keeper} reads the grain of the granite like a book.`,
       post: `${keeper} haggles with the lowland caravans, and always wins.`, barracks: `${keeper} keeps the Hold-guard's axes sharp.`,
+      grudge: `${keeper} keeps the Book of Grudges, and adds to it in red ink.`, runeforge: `${keeper} strikes the runes into each blade by lamplight.`,
+      vault: `${keeper} holds the only key, and sleeps beside the door.`, wonder: `${keeper} carves the Throne Hall one pillar at a time, as ${he}'s grandfather did.`,
     },
     orcs: {
       keep: `The warchief broods in the Black Tower. ${keeper} carries out his orders, and the bodies.`,
@@ -150,6 +159,9 @@ export function storyFor(s: GameState, b: Building): Story {
       fishery: `${keeper} spears eels out of the muck.`, orchard: `${keeper} beats anyone who picks the berries.`,
       bakery: `${keeper} stirs the cauldron. Nobody asks what is in it.`, timber: `${keeper} hacks the trees down and burns what's left.`, quarry: `${keeper} drives the captives at the black rock.`,
       post: `${keeper} takes tribute from the lesser tribes.`,
+      pikes: `${keeper} keeps the pikes fresh. Nobody argues with ${keeper}.`, kennels: `${keeper} feeds the wargs, and has lost two fingers doing it.`,
+      warcamp: `Warleader ${keeper} picks who marches in the spring. ${s.warband ? `${s.warband.n} are away raiding.` : 'The camp sharpens its blades.'}`,
+      shadowforge: `${keeper} feeds the black fires. The land around it is dying.`, wonder: `${keeper} drives the slaves up the Spire with a whip.`,
     },
   };
   lines.push(BY[race][b.type] ?? d.does, busy);

@@ -128,6 +128,12 @@ export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: nu
   layer(() => true, pattern(tex.ground, 0.62 * GS), 10, 1.04);
   layer(is('forest'), 'rgba(16,30,10,.38)', 14, 1.2);
   layer(is('field'), pattern(tex.field, 0.45 * GS), 3, 0.92);
+  // Blight from a shadow-forge: ash-grey, sickly earth where nothing grows.
+  const blighted = (t: Tile) => !!t.blight && land(t);
+  if (near.some(([, , t]) => t.blight)) {
+    layer(blighted, 'rgba(38,30,34,.58)', 10, 1.1);
+    layer(blighted, 'rgba(96,74,104,.2)', 6, 0.9);
+  }
   // The season's colour over the land: warm summer light, autumn gold, winter snow.
   if (season === 1) layer(land, 'rgba(225,205,90,.08)', 10, 1.04);
   if (season === 2) {

@@ -38,7 +38,7 @@ it.skipIf(!(globalThis as any).process?.env.PLAY)('fifty-year playthroughs', () 
       if (i % 12 === 11) {
         const b = s.map.buildings.filter((b) => !b.ruin), ruins = s.map.buildings.length - b.length;
         const cap = null;
-        Object.assign(y, { people: s.people, kids: s.kids, elders: s.elders, adults: p.adults, captives: s.captives, kin: s.kin, families: p.families, mood: Math.round(s.mood), gold: s.gold, tithe: s.tithe, stores: Math.round(s.stores), jobs: r.jobs, workers: r.workers, staffing: +r.staffing.toFixed(2), homes: r.homes, cap, levels: r.levels, ruins, buildings: b.length, reach: r.reach, moodRows: r.mood });
+        Object.assign(y, { people: s.people, kids: s.kids, elders: s.elders, adults: p.adults, captives: s.captives, kin: s.kin, families: p.families, mood: Math.round(s.mood), gold: s.gold, tithe: s.tithe, stores: Math.round(s.stores), jobs: r.jobs, workers: r.workers, staffing: +r.staffing.toFixed(2), homes: r.homes, cap, levels: r.levels, ruins, buildings: b.length, reach: r.reach, moodRows: r.mood, costs: r.gold.upkeep + (r.gold.wages ?? 0) + r.gold.roads, net: r.gold.net, aether: s.aether ?? 0, rite: s.rite?.kind, wonder: [...s.map.buildings, ...(s.deep?.buildings ?? [])].find((o) => o.type === 'wonder')?.stage ?? 0, own: b.filter((o) => ['tollbridge', 'harbour', 'guildhall', 'tourney', 'treeloft', 'windfall', 'wardens', 'leygrove', 'quay', 'grudge', 'runeforge', 'pikes', 'kennels', 'warcamp', 'shadowforge'].includes(o.type)).map((o) => o.type).join(',') });
         y.grown = Math.round(y.grown); y.eaten = Math.round(y.eaten);
         years.push(y); y = null;
       }

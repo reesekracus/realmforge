@@ -2,6 +2,7 @@ import { def, tierOf, tierRank, Tier } from './catalog';
 import { Building, GameMap, tileAt } from './map';
 import { inReach } from './reach';
 import { rules } from './races';
+import { riteOn } from './rites';
 import type { GameState } from './state';
 
 const season = (s: GameState) => Math.floor((s.month % 12) / 3);
@@ -93,20 +94,35 @@ export function newThreats(level: ThreatLevel = 'standard'): ThreatState {
 
 /** Is a hard winter biting in month m? */
 export function hardWinter(s: GameState, m = s.month) {
+  if (riteOn(s, 'winter')) return false;
   return !!s.threats?.list.some((t) => t.kind === 'winter' && t.stage !== 'omen' && m >= t.strike && m < t.strike + t.span);
 }
 
 const live = (m: GameMap) => m.buildings.filter((b) => !b.ruin);
-const isHome = (b: Building) => b.type === 'cottage' || b.type === 'farm';
+const isHome = (b: Building) => b.type === 'cottage' || b.type === 'farm' || b.type === 'treeloft';
+/** The stage the city's Wonder stands at, 0 with none. */
+const wonderAt = (s: GameState) => { const w = live(s.map).find((b) => b.type === 'wonder'); return w ? w.stage ?? 1 : 0; };
+/** Months of extra warning: the omens rite, the Cathedral's bells, the elven wardens. At most two. */
+export function leadTime(s: GameState) {
+  let n = 0;
+  if (riteOn(s, 'omens')) n++;
+  if (s.race === 'humans' && wonderAt(s) >= 3) n++;
+  if (s.race === 'elves' && live(s.map).some((b) => b.type === 'wardens')) n++;
+  return Math.min(2, n);
+}
 const name = (b: Building, s: GameState) => def(s.race, b.type).name.toLowerCase();
 
 /** The Watch and wall towers within reach of a place, and how many fighters that makes. Towers count double. */
-export function defenceAt(s: GameState, x: number, y: number, from?: { x: number; y: number }) {
-  let watch = 0, towers = 0, barracks = 0;
+export function defenceAt(s: GameState, x: number, y: number, from?: { x: number; y: number }, kind?: ThreatKind) {
+  let watch = 0, towers = 0, barracks = 0, wargs = 0, wardens = 0, boost = false;
   for (const b of live(s.map)) {
     if (b.type === 'watch' && inReach('watch', b.x, b.y, x, y)) watch++;
     if (b.type === 'tower' && inReach('watch', b.x, b.y, x, y)) towers++;
-    if (b.type === 'barracks') barracks++;
+    if (b.type === 'barracks' || b.type === 'warcamp') barracks++;
+    if (b.type === 'kennels') wargs++;
+    // Elven wardens range the woods against wolves and outlaws.
+    if (b.type === 'wardens' && (kind === 'wolves' || kind === 'bandits') && Math.hypot(b.x - x, b.y - y) <= 12) wardens++;
+    if (b.type === 'tourney' || b.type === 'runeforge') boost = true;
   }
   const staffing = s.report?.staffing ?? 1, R = rules(s);
   // Fighters per Watch house and tower depend on the race (three human watchmen; a tower's archers count double).
@@ -114,10 +130,13 @@ export function defenceAt(s: GameState, x: number, y: number, from?: { x: number
   const muster = R.muster ? Math.floor(Math.max(0, s.people - s.kids - s.elders) / R.muster) : 0;
   // The garrison meets every raid, wherever it strikes.
   const garrison = barracks * GARRISON;
-  const fighters = watch * R.watch + towers * R.tower + muster + garrison;
-  // Behind a wall, every defender counts half again.
+  // Orc wargs fight beside the horde; the Dread Spire's champion meets every raid.
+  const pack = wargs * WARG_FIGHTERS, champion = s.race === 'orcs' && wonderAt(s) >= 3 ? CHAMPION : 0, ranged = wardens * WARDENS;
+  const fighters = watch * R.watch + towers * R.tower + muster + garrison + pack + champion + ranged;
+  // Behind a wall, every defender counts half again. A tourney field (humans) or rune-forge (dwarves) adds a quarter.
   const walled = !!from && wallBetween(s.map, from, { x, y });
-  return { watch, towers, muster, garrison, walled, fighters, strength: fighters * Math.max(0.4, staffing) * (walled ? 1.5 : 1) };
+  const sharp = boost ? 1.25 : 1;
+  return { watch, towers, muster, garrison, pack, champion, wardens: ranged, sharp: boost, walled, fighters, strength: fighters * Math.max(0.4, staffing) * (walled ? 1.5 : 1) * sharp };
 }
 
 /** Odds the Watch puts out a fire with nothing lost, before the season, wells, staffing and crowding. */
@@ -125,6 +144,8 @@ export const FIRE_ODDS = 0.72;
 
 /** Fighters in each barracks. */
 export const GARRISON = 12;
+/** Fighters: each warg kennel, the Spire's champion, each elven warden lodge. */
+export const WARG_FIGHTERS = 4, CHAMPION = 20, WARDENS = 8;
 
 /** True if a wall or gate stands on the straight line between two places. */
 export function wallBetween(m: GameMap, a: { x: number; y: number }, b: { x: number; y: number }) {
@@ -193,8 +214,9 @@ export function stepThreats(s: GameState): ThreatEvent[] {
   const roll = (salt: number, p: number) => draw(m.seed, M, salt) < p;
   const sn = season(s), mo = M % 12;
   const homes = live(m).filter(isHome);
+  const lead = leadTime(s);
   const add = (t: Omit<Threat, 'id' | 'omen' | 'stage'>) => {
-    const th: Threat = { ...t, id: ts.nextId++, omen: M, stage: 'omen' };
+    const th: Threat = { ...t, strike: t.strike + lead, id: ts.nextId++, omen: M, stage: 'omen' };
     ts.list.push(th);
     const first = !ts.seen.includes(th.kind);
     if (first) ts.seen.push(th.kind);
@@ -205,7 +227,7 @@ export function stepThreats(s: GameState): ThreatEvent[] {
     // Fire: dry summers and the smithy's sparks.
     // Homes near a quarry are built in stone and never catch.
     const thatch = homes.filter((b) => !stone(m, b));
-    if (M >= 8 && thatch.length >= 8 && !busy('fire') && rested('fire', 8)) {
+    if (M >= 8 && thatch.length >= 8 && !busy('fire') && rested('fire', 8) && !riteOn(s, 'fire')) {
       const smithies = live(m).filter((b) => b.type === 'smithy');
       // Wells: buckets close at hand stop most sparks from catching.
       const wells = live(m).filter((b) => b.type === 'well');
@@ -229,7 +251,7 @@ export function stepThreats(s: GameState): ThreatEvent[] {
       }
     }
     // Hard winter: warned in the middle of autumn.
-    if (mo === 7 && M >= 18 && !busy('winter') && roll(15, 0.3 * L.nature)) {
+    if (mo === 7 && M >= 18 && !busy('winter') && !riteOn(s, 'winter') && roll(15, 0.3 * L.nature)) {
       const keep = live(m).find((b) => b.type === 'keep') ?? m.buildings[0];
       add({ kind: 'winter', strike: M + 2, span: 3, x: keep.x, y: keep.y, size: 1 });
     }
@@ -299,7 +321,7 @@ function nearestForest(m: GameMap, x: number, y: number) {
 /** Decides how it goes, from the defences standing on the day it strikes. */
 export function resolve(s: GameState, t: Threat): ThreatResult {
   const m = s.map, seed = m.seed, M = s.month;
-  const d = defenceAt(s, t.x, t.y, t.kind === 'wolves' ? undefined : t.from);
+  const d = defenceAt(s, t.x, t.y, t.kind === 'wolves' ? undefined : t.from, t.kind);
   const r: ThreatResult = { outcome: 'driven', burned: [], gold: 0, food: 0, wounded: 0, lost: 0, defenders: d.fighters, helped: [], advice: '' };
   const target = live(m).find((b) => b.x === t.x && b.y === t.y);
   const helpedBy = () => {
@@ -307,6 +329,10 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
     if (d.towers) r.helped.push(`${d.towers} wall tower${d.towers > 1 ? 's' : ''}`);
     if (d.muster) r.helped.push(`${d.muster} fighters mustered from the warrens`);
     if (d.garrison) r.helped.push(`The garrison of the ${def(s.race, 'barracks').name.toLowerCase()}`);
+    if (d.pack) r.helped.push(`${d.pack} wargs from the kennels`);
+    if (d.champion) r.helped.push('The champion of the Dread Spire');
+    if (d.wardens) r.helped.push(`${d.wardens} wardens out of the woods`);
+    if (d.sharp) r.helped.push(s.race === 'dwarves' ? 'Rune-forged steel' : 'Knights trained at the tourney field');
     if (d.walled) r.helped.push(`The ${def(s.race, 'wall').name.toLowerCase()}: they had to break through`);
   };
 
@@ -390,7 +416,9 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
   } else {
     const miss = 1 - ratio;
     r.outcome = ratio >= 0.5 ? 'held' : 'lost';
-    r.gold = Math.min(Math.max(0, s.gold), Math.round(t.size * loot * miss));
+    const vault = live(s.map).some((b) => b.type === 'vault') || !!s.deep?.buildings.some((b) => b.type === 'vault' && !b.ruin);
+    r.gold = vault ? 0 : Math.min(Math.max(0, s.gold), Math.round(t.size * loot * miss));
+    if (vault) r.helped.push('The hoard vault: not a coin was taken');
     r.food = Math.min(s.stores, Math.round(t.size * eat * miss * (granary(m) ? 0.5 : 1)));
     if (r.food && granary(m)) r.helped.push('The granary’s doors held');
     r.wounded = Math.round(t.size * 0.2);

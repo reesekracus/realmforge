@@ -5,20 +5,21 @@ import '@fontsource/cinzel/700.css';
 import '@fontsource/cormorant-garamond/500-italic.css';
 import './ui/style.css';
 import icons from './ui/icons.svg.html?raw';
-import { BUILD, CATEGORIES, CLEAR_COST, Category, UPGRADE_COST, bedsOf, MINE, MUSHROOMS, TIERS, TRADE_FOOD, nextTier, tierOf, tierRank } from './game/catalog';
+import { BUILD, CATEGORIES, CLEAR_COST, Category, UPGRADE_COST, WONDER_COST, bedsOf, builds, MINE, MUSHROOMS, TIERS, TRADE_FOOD, nextTier, tierOf, tierRank } from './game/catalog';
 import { BuildingType, openDoor, tileAt } from './game/map';
-import { FEAST, HUNT, ORCHARD_BEARS, roadToEdge, WARLORD, feastBlock, feastCost, holdFeast, homeNeeds, migrate, stepMonth, welcome } from './game/sim';
-import { FOES, HOUSE_NAMES, INFO, NOT_BUILT, foeName, voice } from './game/peoples';
+import { FEAST, HUNT, ORCHARD_BEARS, roadToEdge, WARLORD, feastBlock, fearBand, feastCost, holdFeast, homeNeeds, migrate, stepMonth, welcome } from './game/sim';
+import { AETHER, RITES, RiteKind, holdRite, riteBlock, riteOn } from './game/rites';
+import { FOES, HOUSE_NAMES, INFO, foeName, voice } from './game/peoples';
 import { showRaceSelect, wearColours } from './race';
 import { REACH, coverage, fertility, inReach } from './game/reach';
 import { storyFor } from './game/stories';
 import {
   Change, GameState, MonthReport, SEASONS, Tool, UndoStep, costAt, defOf, demolish, inDeep, mapOf, newGame, placeBuilding, placeRoad, placeWall, countOf,
-  rebuild, rebuildCost, refund, roadPath, season, undoLast, whyNot, year,
+  rebuild, rebuildCost, refund, roadPath, season, undoLast, whyNot, year, hasWonder, nextStageCost, raiseWonder, wonderOf,
 } from './game/state';
 import { DANGER, LEVELS, RAIDS, Threat, ThreatEvent, ThreatKind, ThreatLevel, defenceAt, reportOf, sideOf, stepThreats } from './game/threats';
 import { RAID } from './render/walkers';
-import { INFIGHTING, RACES, RULES, Race, TERROR, rules } from './game/races';
+import { RACES, RULES, Race, rules } from './game/races';
 import { PathMark, WorldView } from './render/world';
 import { Rectangle } from 'pixi.js';
 import {
@@ -328,8 +329,8 @@ const isLocked = (k: Tool) => { const d = D(k); return !!d.tier && tierRank(tier
 function renderCards() {
   $$('[data-tab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
   const deep = inDeep(s);
-  const items = (Object.keys(BUILD) as Tool[]).filter((k) => k !== 'keep' && !BUILD[k].found && !BUILD[k].auto && (k === 'road' || !NOT_BUILT[RACE].includes(k)) && (deep ? k === 'road' || !!BUILD[k].deep : !BUILD[k].deep)
-    && (tab === 'village' ? k !== 'road' : D(k).cat === tab));
+  const items = (Object.keys(BUILD) as Tool[]).filter((k) => k !== 'keep' && !BUILD[k].found && !BUILD[k].auto && (k === 'road' || builds(RACE, k)) && !(k === 'wonder' && hasWonder(s)) && (deep ? k === 'road' || !!D(k).deep : !D(k).deep)
+    && (tab === 'village' ? k !== 'road' : D(k).cat === tab || (deep && tab === 'deep' && k !== 'road')));
   $('#bcards').innerHTML = items.map((k) => {
     const d = D(k), locked = isLocked(k), poor = !locked && s.gold < d.cost;
     const price = locked ? ico('lock') + d.tier : ico('coin') + d.cost;
@@ -540,7 +541,7 @@ function frame(now: number) {
 requestAnimationFrame(frame);
 
 function month() {
-  const tier0 = tierOf(s.people), sn0 = season(s), fear0 = s.mood;
+  const tier0 = tierOf(s.people), sn0 = season(s), fear0 = s.mood, rite0 = s.rite && s.rite.until > s.month ? s.rite.kind : null, away0 = !!s.warband;
   const r = stepMonth(s);
   fc = forecast();
   const tier1 = tierOf(s.people), sn1 = season(s);
@@ -561,11 +562,13 @@ function month() {
   } else if (r.people.settlers >= 3 && s.month % 3 === 2) announce(`${r.people.settlers} settlers arrived on the road and found homes.`);
   if (RACE === 'orcs') {
     // Fear has three bands; the crier calls out each crossing.
+    const [INFIGHTING, TERROR] = fearBand(s);
     if (fear0 >= INFIGHTING && s.mood < INFIGHTING) announce('Fear is slipping. Brawls break out in the warrens and the captives watch for their chance.', 'danger');
     else if (fear0 <= TERROR && s.mood > TERROR) announce('Terror grips the horde. Workers slip away into the wastes, and the captives stir.', 'danger');
     else if ((fear0 < INFIGHTING || fear0 > TERROR) && s.mood >= INFIGHTING && s.mood <= TERROR) announce('The horde is obedient again.');
   }
   if (s.offer && s.offer.until - s.month === 3) newcomers();
+  stepNews(r, rite0, away0);
   if (r.people.revolt) {
     const [x, y] = r.people.revolt;
     land?.refresh([y * s.map.size + x]);
@@ -600,6 +603,7 @@ function hud() {
   $('#sMood').textContent = `${s.mood}%`;
   $('[data-stat=gold]').classList.toggle('bad', s.gold < 0);
   $('[data-stat=food]').classList.toggle('bad', fc.food.fed < 1);
+  const [INFIGHTING, TERROR] = fearBand(s);
   $('[data-stat=mood]').classList.toggle('bad', RACE === 'orcs' ? s.mood < INFIGHTING || s.mood > TERROR : s.mood < 40);
   $('#date').textContent = `${tierOf(s.people)}${s.race && s.race !== 'humans' ? ' of ' + rules(s).name : ''} · ${SEASONS[season(s)]}, Year ${year(s)}`;
   const bars = $$('#needBtn .tr i'), d = fc.demand;
@@ -651,6 +655,7 @@ function renderSheet() {
         ${row('Births next month', signed(r.people.births), cls(r.people.births))}
         ${s.race === 'orcs' ? row('Captives in the pens', fmt(s.captives ?? 0)) + row('Captives taken / escaped', `${signed(r.people.taken ?? 0)} / ${signed(-(r.people.escaped ?? 0))}`) : row('Settlers arriving', signed(r.people.settlers), cls(r.people.settlers))}
         ${row('Deaths', signed(-r.people.deaths), cls(-r.people.deaths))}
+        ${s.warband ? row('Away with the warband', fmt(s.warband.n)) : ''}
         ${row('Children coming of age', fmt(r.people.grownUp))}
         ${row(RACE === 'orcs' ? 'Fled into the wastes' : 'Leaving', signed(-r.people.leaving), cls(-r.people.leaving))}
         ${Object.entries(s.kin ?? {}).map(([k, n]) => row(`${INFO[k as Race].tag} living among us`, fmt(n ?? 0))).join('')}
@@ -672,6 +677,8 @@ function renderSheet() {
         ${r.food.hunted || countOf(s, 'hunt') ? row(`Game from the ${D('hunt').name.toLowerCase()}s`, fmt(r.food.hunted ?? 0)) : ''}
         ${r.food.fished || countOf(s, 'fishery') ? row(`Catch from the ${D('fishery').name.toLowerCase()}s`, fmt(r.food.fished ?? 0)) : ''}
         ${countOf(s, 'orchard') ? row(`${D('orchard').name}s bearing`, fmt(r.food.fruit ?? 0)) : ''}
+        ${countOf(s, 'kennels') ? row('Game run down by the wargs', fmt(r.food.wargs ?? 0)) : ''}
+        ${riteOn(s, 'harvest') ? row('Blessed harvest', '+20%', 'up') : ''}
         ${s.deep ? row('Glowcaps from the mushroom halls', fmt(r.food.mushrooms ?? 0)) : ''}
         ${RACE === 'dwarves' ? row('Bought from lowland traders', `${fmt(r.food.bought ?? 0)} for ${fmt(r.gold.trade ?? 0)} gold`) : ''}
       </div>
@@ -680,10 +687,11 @@ function renderSheet() {
     const total = Math.max(5, Math.min(100, r.mood.reduce((n, [, v]) => n + v, 0)));
     const fear = rules(s).spirit === 'fear';
     title = fear ? 'Fear' : 'Mood';
+    const [INFIGHTING, TERROR] = fearBand(s);
     const band = s.mood < INFIGHTING ? 0 : s.mood > TERROR ? 2 : 1;
     const walking = (s.warlord ?? -1) > s.month;
     body = `<div class="big">${s.mood}% <small>${fear ? 'fear of the warchief' : 'content'}</small></div>
-      ${fear ? `<div class="band" aria-label="Fear bands">${['Infighting', 'Obedient', 'Terror'].map((l, i) => `<span class="${i === band ? 'on' : ''}">${l}${i === 0 ? ' &lt;30' : i === 2 ? ' &gt;85' : ''}</span>`).join('')}</div>` : ''}
+      ${fear ? `<div class="band" aria-label="Fear bands">${['Infighting', 'Obedient', 'Terror'].map((l, i) => `<span class="${i === band ? 'on' : ''}">${l}${i === 0 ? ` &lt;${INFIGHTING}` : i === 2 ? ` &gt;${TERROR}` : ''}</span>`).join('')}</div>` : ''}
       <div class="rows">${r.mood.map(([l, v], i) => row(l, i === 0 ? `${v}` : signed(v), i === 0 ? '' : cls(v))).join('')}
       ${row('Heading towards', `${total}%`, 'tot')}</div>
       ${fear ? `<button class="btn sec wide" id="warlordBtn"${walking || s.gold < WARLORD.cost ? ' disabled' : ''}>${ico('fear', 'i s')}${walking ? `The Warlord walks the pits until ${SEASONS[Math.floor((s.warlord! % 12) / 3)]}` : `Summon the Warlord · ${WARLORD.cost} gold`}</button>` : ''}
@@ -749,9 +757,11 @@ function renderSheet() {
       const house = b.type === 'cottage' ? HOUSE_NAMES[RACE][lvl - 1] : '';
       const d = house ? { ...D(b.type), name: house, homes: bedsOf(b), does: `Home for a family of up to ${bedsOf(b)}.` } : D(b.type);
       title = st.title;
-      body = `<div class="story"><img src="${house && lvl > 1 ? `art/${RACE}_b_cottage${lvl}.webp` : b.type === 'keep' && s.people >= 500 ? `art/${RACE}_b_keep${s.people >= 1500 ? 3 : 2}.webp` : art(b.type)}" alt=""><div>${st.people ? `<p class="fam" style="margin:0 0 4px">${st.people}</p>` : ''}<p class="hint" style="margin:0">${st.people && st.title !== d.name ? d.name + '. ' : ''}${d.does}</p></div></div>
+      body = `<div class="story"><img src="${b.type === 'wonder' ? `art/${RACE}_b_wonder${b.stage ?? 1}.webp` : house && lvl > 1 ? `art/${RACE}_b_cottage${lvl}.webp` : b.type === 'keep' && s.people >= 500 ? `art/${RACE}_b_keep${s.people >= 1500 ? 3 : 2}.webp` : art(b.type)}" alt=""><div>${st.people ? `<p class="fam" style="margin:0 0 4px">${st.people}</p>` : ''}<p class="hint" style="margin:0">${st.people && st.title !== d.name ? d.name + '. ' : ''}${d.does}</p></div></div>
         ${house ? homeLadder(b, lvl) : ''}
         ${b.type === 'green' ? feastButton() : ''}
+        ${b.type === 'wonder' ? wonderPanel(b) : ''}
+        ${b.type === 'shrine' || b.type === 'leygrove' ? ritePanel() : ''}
         ${workNote(b)}
         <div class="lines">${st.lines.map((l) => `<p>${l}</p>`).join('')}</div>
         <dl class="kv">
@@ -760,7 +770,7 @@ function renderSheet() {
           ${d.jobs ? `<dt>Workers</dt><dd>${d.jobs} needed, ${pct(r.staffing)} staffed</dd>` : ''}
           <dt>Upkeep</dt><dd>${d.upkeep ? `${d.upkeep} gold a month` : 'none'}</dd>
         </dl>
-        ${b.type === 'keep' ? '' : `<div class="btnrow"><button class="btn sec" id="demoBtn">Demolish · +${refund(b.type)} gold</button></div>`}`;
+        ${b.type === 'keep' || b.type === 'wonder' ? '' : `<div class="btnrow"><button class="btn sec" id="demoBtn">Demolish · +${refund(b.type)} gold</button></div>`}`;
     } else if (t.g === 'road' && inDeep(s)) {
       title = 'Tunnel';
       body = `<p class="fam" style="margin:0">${D('road').does}</p><p class="hint" style="margin:0">Tunnels cost nothing to keep up.</p>
@@ -821,6 +831,23 @@ function renderSheet() {
   if (wl) wl.onclick = summonWarlord;
   const fb = document.getElementById('feastBtn');
   if (fb) fb.onclick = () => { if (holdFeast(s)) { toast(RACE === 'orcs' ? 'The horde gorges itself' : 'The feast begins on the green'); fc = forecast(); hud(); save(); renderSheet(); } };
+  const wb = document.getElementById('wonderBtn');
+  if (wb) wb.onclick = () => {
+    const why = raiseWonder(s);
+    if (why) { toast(why); return; }
+    // A Wonder's stone is set: the undo list can't take it back.
+    undo.length = 0;
+    const w = wonderOf(s)!, nm = D('wonder').name;
+    (s.deep && s.deep.buildings.includes(w) ? deepView : land)?.refresh([w.y * mapOf(s).size + w.x]);
+    announce(w.stage === 3 ? `${nm} is finished! ${WONDER_DONE[RACE]}` : `${nm} rises to its ${w.stage === 2 ? 'second' : 'third'} stage.`, 'omen', { x: w.x, y: w.y });
+    fc = forecast(); hud(); save(); renderSheet();
+  };
+  $$('[data-rite]').forEach((b) => (b.onclick = () => {
+    const k = b.dataset.rite as RiteKind, why = holdRite(s, k);
+    if (why) { toast(why); return; }
+    announce(`${RITES[k].name}. ${RITE_SAY[k]}`, 'omen');
+    fc = forecast(); hud(); save(); renderSheet();
+  }));
   const door = document.getElementById('doorBtn');
   if (door) door.onclick = () => {
     if (!door.dataset.armed) { door.dataset.armed = '1'; door.innerHTML = `${ico('alert', 'i s')}Tap again: it cannot be shut`; return; }
@@ -948,6 +975,9 @@ function goldRows(r: MonthReport) {
     + (g.wages ? row(RACE === 'orcs' ? 'Feeding the warchief’s guard' : RACE === 'dwarves' ? 'Wages: lamplighters, carters, scribes' : 'Wages: clerks, carters, lamplighters', signed(-g.wages), 'dn') : '')
     + row(countOf(s, 'wall') + countOf(s, 'gate') ? `Road and ${D('wall').name.toLowerCase()} repairs` : 'Road repairs', signed(-g.roads), cls(-g.roads))
     + (g.caravans ? row(`Caravans at the ${D('post').name.toLowerCase()}s`, signed(g.caravans), cls(g.caravans)) : '')
+    + (g.tolls ? row(`Tolls on the ${D('tollbridge').name.toLowerCase()}s`, signed(g.tolls), cls(g.tolls)) : '')
+    + (g.boats ? row(`Boats at the ${D('harbour').name.toLowerCase()}`, signed(g.boats), cls(g.boats)) : '')
+    + (g.shadow ? row(`Dark iron from the ${D('shadowforge').name.toLowerCase()}s`, signed(g.shadow), cls(g.shadow)) : '')
     + (g.firewood ? row('Winter firewood', signed(-g.firewood), 'dn') : '')
     + row('Each month', signed(g.net), 'tot');
 }
@@ -1015,6 +1045,20 @@ function council(r: MonthReport): [string, string, string][] {
     const shafts = s.deep.buildings.filter((b) => b.type === 'mshaft').length, halls = s.deep.buildings.filter((b) => b.type === 'mhall').length;
     out.push(['pick', 'The Delve-master', !shafts ? 'The Deep is waiting. Dig a tunnel to the gold seam beside the stair and sink a mine shaft beside it.'
       : `${shafts} shaft${shafts > 1 ? 's' : ''} bring up ${fmt(r.gold.mines ?? 0)} gold a month, and ${halls} mushroom hall${halls === 1 ? '' : 's'} grow ${fmt(r.food.mushrooms ?? 0)} glowcaps.${s.deep.opened === undefined ? ' The Sealed Door stays shut, as it should.' : ' Something stirs below the open door.'}`]);
+  }
+  const shrines = countOf(s, 'shrine') + countOf(s, 'leygrove');
+  if (shrines) {
+    const a = Math.floor(s.aether ?? 0), on = s.rite && s.rite.until > s.month ? s.rite : null;
+    const cheap = (Object.keys(RITES) as RiteKind[]).filter((k) => a >= RITES[k].cost).map((k) => RITES[k].name.toLowerCase());
+    out.push(['star', RACE === 'orcs' ? 'The Shaman' : RACE === 'dwarves' ? 'The Runekeeper' : RACE === 'elves' ? 'The Loremaster' : 'The Priest', on
+      ? `${RITES[on.kind].name}: the rite holds until ${SEASONS[Math.floor((on.until % 12) / 3)].toLowerCase()}. We hold ${a} aether.`
+      : cheap.length ? `The ${D('shrine').name.toLowerCase()}s hold ${a} aether. Enough to ${cheap[0]}. Tap a ${D('shrine').name.toLowerCase()} to hold a rite.`
+      : `The ${D('shrine').name.toLowerCase()}s gather ${fmt(r.aether ?? 0)} aether a month, and hold ${a}. A rite needs at least ${Math.min(...Object.values(RITES).map((x) => x.cost))}.`]);
+  }
+  const w = wonderOf(s);
+  if (w && !w.ruin) {
+    const next = nextStageCost(s), nm = D('wonder').name;
+    out.push(['star', 'The Architect', next === null ? `${nm} is finished. It will be sung of for an age.` : `${nm} stands at stage ${w.stage ?? 1} of 3. The next stage needs ${fmt(next)} gold${s.gold >= next ? ', and the treasury has it.' : '.'}`]);
   }
   out.push(['mood', RACE === 'orcs' ? 'The Overseer' : 'The Elder', worst && worst[1] < 0 ? `Folk grumble most about this: ${worst[0].toLowerCase()}.` : `The people are content. What cheers them most: ${(best ? best[0] : 'life in the realm').toLowerCase()}.`]);
   return out.map(([i, who, text]) => [i, V(who), V(text)]);
@@ -1257,6 +1301,44 @@ function feastButton() {
   return `<button class="btn sec wide" id="feastBtn"${why ? ' disabled' : ''}>${ico('star', 'i s')}${why ?? `Hold a feast · ${feastCost(s)} gold`}</button>
     <p class="hint" style="margin:4px 0 0">Lifts mood by ${FEAST.mood} for ${FEAST.months} months. One a year.</p>`;
 }
+/** What the crier says when each race's Wonder is finished. */
+const WONDER_DONE: Record<Race, string> = {
+  humans: 'Its bells ring out over the valley: they will warn of every danger a month sooner.',
+  elves: 'The Starbloom Tree is in full bloom, and the forest wakes across the land.',
+  dwarves: 'The lost clans have heard, and are coming home to the mountain.',
+  orcs: 'A champion of the horde climbs the Spire. He will fight in every raid.',
+};
+const RITE_SAY: Record<RiteKind, string> = {
+  harvest: 'The fields are blessed for a season.',
+  fire: 'The roofs are warded against fire for a season.',
+  winter: 'The cold will be gentle this season.',
+  omens: 'The signs will come a month sooner this season.',
+};
+/** A Wonder's sheet: how far it has risen, and the next stage. */
+function wonderPanel(b: { stage?: 1 | 2 | 3 }) {
+  const st = b.stage ?? 1, next = nextStageCost(s);
+  return `<div><div class="slab"><span>Stage ${st} of 3</span><b>${st === 3 ? 'Finished' : `${fmt(WONDER_COST.slice(0, st).reduce((a, c) => a + c, 0))} of ${fmt(WONDER_COST.reduce((a, c) => a + c, 0))} gold`}</b></div>
+    <div class="meter"><i style="width:${(st / 3) * 100}%"></i></div></div>
+    ${next === null ? '' : `<button class="btn pri wide" id="wonderBtn"${s.gold < next ? ' disabled' : ''}>${ico('star', 'i s')}Raise the next stage · ${fmt(next)} gold</button>
+    <p class="hint" style="margin:4px 0 0">Each stage lifts the whole city. A stage once raised cannot be undone.</p>`}`;
+}
+/** A shrine's sheet: the aether gathered, and the rites it pays for. */
+function ritePanel() {
+  const a = Math.floor(s.aether ?? 0);
+  return `<div><div class="slab"><span>Aether</span><b>${a} / ${AETHER.cap}</b></div><div class="meter"><i style="width:${Math.min(100, (a / AETHER.cap) * 100)}%;background:#9C8BD8"></i></div></div>
+    <div class="rites">${(Object.keys(RITES) as RiteKind[]).map((k) => { const why = riteBlock(s, k), on = riteOn(s, k);
+      return `<button class="btn sec wide" data-rite="${k}"${why ? ' disabled' : ''}><span>${on ? ico('check', 'i s') : ico('star', 'i s')}${RITES[k].name} · ${RITES[k].cost}</span><small>${on ? why : RITES[k].does}</small></button>`; }).join('')}</div>
+    <p class="hint" style="margin:4px 0 0">A rite holds for one season. Only one at a time.</p>`;
+}
+/** News from the month just past: warbands, clans, rites running out, blight and regrowth. */
+function stepNews(r: MonthReport, rite0: RiteKind | null, away0: boolean) {
+  if (r.tiles?.length) land?.refresh(r.tiles);
+  const wb = r.people.warband;
+  if (!away0 && s.warband) announce(`A warband of ${s.warband.n} marches out of ${CITY} to raid the far lands.`, 'omen');
+  if (wb) announce(`The warband is back with ${fmt(wb.loot)} gold and ${wb.taken} captive${wb.taken === 1 ? '' : 's'}${wb.lost ? `. ${wb.lost} did not return` : ''}.`);
+  if (r.people.clans) announce(`${r.people.clans} dwarves of the lost clans come home through the gates.`, 'omen');
+  if (rite0 && !riteOn(s, rite0)) announce(`The rite is over: ${RITES[rite0].name.toLowerCase()} no longer holds.`);
+}
 /** Orcs: the Warlord walks the pits, and Fear follows him. */
 function summonWarlord() {
   if (s.gold < WARLORD.cost || (s.warlord ?? -1) > s.month) return;
@@ -1344,7 +1426,9 @@ crier(loaded.resumed ? `Welcome back to ${CITY}.` : `Welcome to ${CITY}. Drag to
 // For automated tests and screenshots.
 (window as unknown as { realmforge: unknown }).realmforge = {
   get world() { return world; }, state: s, undo, month, setTool, build, whyNot: (t: Tool, x: number, y: number) => whyNot(s, t, x, y),
-  setLayer, summonWarlord, newcomers, changed,
+  setLayer, summonWarlord, newcomers, changed, openBuilding, renderCards,
+  raiseWonder: () => { const why = raiseWonder(s); if (!why) { undo.length = 0; const w = wonderOf(s)!; (s.deep?.buildings.includes(w) ? deepView : land)?.refresh([w.y * mapOf(s).size + w.x]); fc = forecast(); hud(); } return why; },
+  holdRite: (k: RiteKind) => { const why = holdRite(s, k); if (!why) { fc = forecast(); hud(); } return why; },
   /** Raises a wall along a path, as the drag tool does. */
   wall(path: { x: number; y: number }[]) { const ch = placeWall(s, path, undo); if (ch) changed(ch, null); return ch?.tiles.length ?? 0; },
   /** Brings a threat on now (for tests): warned this month, strikes next month. */

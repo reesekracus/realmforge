@@ -7,7 +7,7 @@ import { Fire, Life } from './life';
 import { FOLK, FolkKind, RAID, Walkers } from './walkers';
 import type { Threat } from '../game/threats';
 import { seasonTrees } from './seasonart';
-import { NOT_BUILT } from '../game/peoples';
+import { builds } from '../game/catalog';
 import type { Race } from '../game/races';
 
 const ART = 'art/';
@@ -26,6 +26,8 @@ const WIDTH: Record<BuildingType, number> = {
   well: 0.6, green: 1.1, healer: 1, inn: 1.1, school: 1.1, granary: 1,
   hunt: 1, fishery: 1, orchard: 1.1, bakery: 1, timber: 1.05, quarry: 1.1, post: 1.15, barracks: 1.15, wall: 1.02, gate: 1.08,
   mshaft: 1.15, mhall: 1.1, ore: 0.95, gems: 0.9, sdoor: 0.9,
+  tollbridge: 1.1, harbour: 1.15, guildhall: 1.15, tourney: 1.15, treeloft: 1.05, windfall: 1.05, wardens: 1.05, leygrove: 1.1, quay: 1.15,
+  grudge: 1.1, runeforge: 1.1, vault: 1.1, pikes: 0.8, kennels: 1.05, warcamp: 1.15, shadowforge: 1.1, wonder: 1.7,
 };
 
 export interface WorldOptions {
@@ -189,8 +191,9 @@ export class WorldView {
       this.ruinTex = ruin;
       this.walkers = new Walkers(this.objects, { folk: Object.fromEntries(FOLK.map((k, i) => [k, folk[i]])) as Record<FolkKind, Texture>, wolves, band, camp, shadow: this.shadow, scale: ({ humans: 1, elves: 1.08, dwarves: 0.8, orcs: 1.04 } as Record<string, number>)[race] ?? 1 });
     }
-    const never = NOT_BUILT[race as Race] ?? [];
-    const rest = (Object.keys(WIDTH) as BuildingType[]).filter((t) => !this.bt[t] && !never.includes(t) && (deep ? !!DEEP_ART[t] : !DEEP_ART[t]));
+    // The hold's own halls in the Deep (the vault, and its Wonder) load with the Deep; other races' buildings never load.
+    const below = (t: BuildingType) => !!DEEP_ART[t] || (race === 'dwarves' && (t === 'vault' || t === 'wonder'));
+    const rest = (Object.keys(WIDTH) as BuildingType[]).filter((t) => !this.bt[t] && builds(race as Race, t) && (deep ? below(t) : !below(t)));
     Promise.all(rest.map(loadB)).then(() => (this.dirty = true)).catch((e) => console.error(e));
 
     for (let i = 0; i < map.tiles.length; i++) this.syncTrees(i);
@@ -331,7 +334,7 @@ export class WorldView {
       // In the Deep, what lies in unseen rock stays hidden.
       if (this.o.paint === 'deep' && !this.map.tiles[b.y * this.map.size + b.x].lit) continue;
       const lvl = b.type === 'cottage' ? b.lvl ?? 1 : b.type === 'keep' ? this.hallLevel : 1;
-      const tx = b.ruin ? this.ruinTex : b.type === 'mill' && this.millHollow ? this.millHollow : (lvl > 1 && this.variant(`${b.type === 'keep' ? 'keep' : 'cottage'}${lvl}`)) || this.bt[b.type];
+      const tx = b.ruin ? this.ruinTex : b.type === 'mill' && this.millHollow ? this.millHollow : b.type === 'wonder' ? this.variant(`wonder${b.stage ?? 1}`) ?? this.bt.wonder : (lvl > 1 && this.variant(`${b.type === 'keep' ? 'keep' : 'cottage'}${lvl}`)) || this.bt[b.type];
       if (!tx) continue;
       const [sh, sp] = this.buildingSprite(b.ruin ? 'cottage' : b.type, tx, b.x, b.y);
       if (this.season === 3) sp.tint = 0xe4ebf3;
@@ -356,7 +359,7 @@ export class WorldView {
     this.walkers?.setTown(this.map, people, season);
     // Homes that grew or slipped back, and the lord's hall rising with the town, are redrawn.
     this.hallLevel = people >= 1500 ? 3 : people >= 500 ? 2 : 1;
-    const key = this.hallLevel + this.map.buildings.map((b) => (b.type === 'cottage' ? b.lvl ?? 1 : '')).join('');
+    const key = this.hallLevel + this.map.buildings.map((b) => (b.type === 'cottage' ? b.lvl ?? 1 : b.type === 'wonder' ? `w${b.stage ?? 1}` : '')).join('');
     if (key !== this.levelsKey && this.ready) { this.levelsKey = key; this.syncBuildings(); }
   }
 
