@@ -61,7 +61,7 @@ export interface News { m: number; text: string; x?: number; y?: number; kind?: 
 
 export interface MonthReport {
   homes: number; workers: number; jobs: number; staffing: number;
-  food: { grown: number; eaten: number; fed: number; farms: number; soil: number; millBonus: number; toolBonus: number; season: number; mushrooms?: number; bought?: number; hunted?: number; fished?: number; fruit?: number; bakeBonus?: number };
+  food: { grown: number; eaten: number; fed: number; farms: number; soil: number; millBonus: number; toolBonus: number; season: number; mushrooms?: number; bought?: number; hunted?: number; fished?: number; fruit?: number; bakeBonus?: number; wildYear?: number };
   gold: { tithe: number; fees: number; upkeep: number; wages?: number; roads: number; firewood: number; net: number; mines?: number; trade?: number; travellers?: number; upgrades?: number; caravans?: number };
   /** Homes at levels 1, 2 and 3, and how many grew or slipped back this month. */
   levels?: [number, number, number]; grew?: number; slipped?: number;

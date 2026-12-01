@@ -77,7 +77,10 @@ export function storyFor(s: GameState, b: Building): Story {
     const many = race === 'elves' ? 1.2 : race === 'orcs' ? 4.5 : race === 'dwarves' ? 2 : 3;
     const nKids = Math.max(0, Math.round((hash(seed + 4, b.x, b.y) * many + 0.4) * full));
     const kids = Array.from({ length: nKids }, (_, i) => pick(F.kids, 10 + i)).filter((k, i, a) => a.indexOf(k) === i);
-    const age = (salt: number) => F.age[0] + Math.floor(hash(seed + salt, b.x, b.y) * F.age[1]) + Math.floor(s.month / 12);
+    // They have aged since the house was built; after a generation their children have it, so no one is ninety with a baby.
+    const gen = { humans: 20, elves: 100000, dwarves: 60, orcs: 10 }[race];
+    const here = Math.floor(Math.max(0, s.month - (b.at ?? 0)) / 12) % gen;
+    const age = (salt: number) => F.age[0] + Math.floor(hash(seed + salt, b.x, b.y) * F.age[1]) + here;
     const trade = b.type === 'farm' ? F.farm : '';
     const people = `${she} (${age(5)}) and ${he} (${age(6)}) ${race === 'orcs' ? 'of the ' + family : family}` + (kids.length ? `, with ${kids.length === 1 ? 'little ' + kids[0] : kids.slice(0, -1).join(', ') + ' and ' + kids[kids.length - 1]}` : '');
     lines.push(trade ? `They ${trade}.` : `${she} is ${pick(F.trades, 7)}; ${he} is ${pick(F.trades, 8)}.`);

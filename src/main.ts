@@ -724,7 +724,7 @@ function renderSheet() {
     title = rp.title;
     body = `<div class="verdict${bad ? ' bad' : ''}">${rp.head}</div>
       <div class="rows">${rp.rows.map(([l, v]) => row(l, v, v !== '0' && v !== '0 gold' ? 'dn' : '')).join('')}</div>
-      <div><div class="slab"><span>What helped</span></div><ul class="helped">${rp.helped.map((h) => `<li>${h}</li>`).join('')}</ul></div>
+      ${rp.helped.length ? `<div><div class="slab"><span>What helped</span></div><ul class="helped">${rp.helped.map((h) => `<li>${h}</li>`).join('')}</ul></div>` : ''}
       <div class="adv"><i>${ico('shield')}</i><div><b>The Captain of the Watch</b><p>${rp.advice}</p></div></div>
       <div class="btnrow">${th.result.burned.some(([x, y]) => s.map.buildings.some((b) => b.x === x && b.y === y && b.ruin)) ? '<button class="btn pri" id="rebuildAll">Rebuild</button>' : ''}<button class="btn sec" id="showIt">Show it</button></div>`;
   } else {
@@ -978,13 +978,19 @@ function council(r: MonthReport): [string, string, string][] {
     : months > 24 && s.race === 'orcs' ? `The war chest holds ${fmt(s.gold)} gold, more than two years of costs. Spend it on pits, larders and war posts.`
     : months > 24 && s.tithe > 0 ? `The coffers hold ${fmt(s.gold)} gold, more than two years of costs. We could lower the tithe and the people would thank you.`
     : months < 6 && g.net >= 0 ? `The treasury holds only ${Math.floor(months)} months of costs. A wise lord keeps a year or two in hand.`
+    : g.net < 0 ? `We spend ${fmt(-g.net)} gold a month more than we take in, but hold ${Math.floor(months)} months of costs. The treasury can bear it for a while.`
     : `We take in ${signed(g.net)} gold a month, and hold ${Math.floor(months)} months of costs. The treasury is steady.`]);
-  const perYear = (r.food.farms * (1 + r.food.toolBonus) + r.food.millBonus) * 30 * r.food.soil * r.staffing * 10.2; // 3 months of each season
-  const ratio = r.food.eaten ? perYear / (r.food.eaten * 12) : 2;
-  const more = Math.max(1, Math.ceil((r.food.eaten * 12 - perYear) / (30 * Math.max(0.6, r.food.soil) * 10.2)));
-  out.push(['food', 'The Reeve', ratio < 1
-    ? `Over a year our farms feed about ${pct(ratio)} of the town. We need ${more} more farmstead${more > 1 ? 's' : ''}, on good soil by the river.`
-    : `Our farms grow enough for the whole year, with ${pct(ratio - 1)} to spare.${season(s) === 2 && s.stores < r.food.eaten * 3 ? ' But the granary is thin for winter.' : ''}`]);
+  const f = r.food;
+  const perYear = (f.farms * (1 + f.toolBonus) + f.millBonus + (f.bakeBonus ?? 0)) * 30 * f.soil * r.staffing * 10.2 // 3 months of each season
+    + (f.mushrooms ?? 0) * 12 + (f.wildYear ?? 0);
+  const need = f.eaten * 12, bought = (f.bought ?? 0) * 12;
+  const ratio = f.eaten ? perYear / need : 2;
+  const more = Math.max(1, Math.ceil((need - perYear - bought) / (30 * Math.max(0.6, f.soil) * 10.2)));
+  out.push(['food', 'The Reeve', ratio < 1 && perYear + bought >= need * 0.98
+    ? `Over a year our own food feeds about ${pct(ratio)} of the town, and the ${D('market').name.toLowerCase()}s buy in the rest. It costs gold, but no one goes hungry.`
+    : ratio < 1
+    ? `Over a year our food feeds about ${pct(ratio)} of the town. We need ${more} more ${D('farm').name.toLowerCase()}${more > 1 ? 's' : ''}, on good soil${s.race === 'dwarves' ? '' : ' by the river'}.`
+    : `Our food lasts the whole year, with ${pct(ratio - 1)} to spare.${season(s) === 2 && s.stores < f.eaten * 3 ? ' But the granary is thin for winter.' : ''}`]);
   const watch = s.map.buildings.filter((b) => b.type === 'watch' && !b.ruin).length;
   const coming = threats().list.find((t) => t.stage === 'omen' && RAIDS.includes(t.kind));
   out.push(['shield', 'The Captain of the Watch', coming ? captainOn(coming) : !watch
