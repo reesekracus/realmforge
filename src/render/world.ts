@@ -22,6 +22,7 @@ async function tex(src: string, fallback?: string): Promise<Texture> {
 const WIDTH: Record<BuildingType, number> = {
   cottage: 1, farm: 1.15, market: 1, smithy: 1.1, mill: 1.15, watch: 0.9, keep: 1.7, chapel: 1.2, tower: 1.1, shrine: 1.1,
   well: 0.6, green: 1.1, healer: 1, inn: 1.1, school: 1.1, granary: 1,
+  hunt: 1, fishery: 1, orchard: 1.1, bakery: 1, timber: 1.05, quarry: 1.1, post: 1.15, barracks: 1.15, wall: 1.02, gate: 1.08,
   mshaft: 1.15, mhall: 1.1, ore: 0.95, gems: 0.9, sdoor: 0.9,
 };
 

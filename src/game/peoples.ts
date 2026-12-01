@@ -82,6 +82,15 @@ export const NAMES: Record<Race, Partial<Record<BuildingType | 'road', Named>>> 
     inn: { name: 'Guest-house', desc: 'Wine, beds and travellers', does: 'Travellers pay for beds and wine, and newcomers ask to settle twice as often. Homes need one in reach to grow to level 3.' },
     school: { name: 'Hall of lore', desc: 'Old songs and older books', does: 'Craft halls and spring shrines within 9 tiles work 10% better. Homes need one in reach to grow to level 3.' },
     granary: { name: 'Leaf-store', desc: 'Stores wrapped in leaves', does: 'Holds 400 more food, and halves what raiders steal or floods spoil from the stores.' },
+    hunt: { name: 'Ranger’s bower', desc: 'Rangers who hunt with care', does: 'Rangers bring in up to 18 food a month from forest within 4 tiles, in every season but winter, and never fell a tree.' },
+    fishery: { name: 'Fishing weir', desc: 'Silver fish in the stream', does: 'Catches 24 food a month, half that in winter. Must stand beside water.' },
+    orchard: { name: 'Starfruit grove', desc: 'Silver trees, pale fruit', does: 'From its third year, bears 40 food a month in summer and autumn. Its blossom lifts the mood of homes within 5 tiles.' },
+    bakery: { name: 'Honeycake oven', desc: 'Honeycakes for the road', does: 'Beside a spring shrine (within 2 tiles), its gardens feed 15% more. Honeycakes lift the mood of homes within 7 tiles.' },
+    quarry: { name: 'Stonewright', desc: 'White stone, carved with care', does: 'Homes within 8 tiles are built in white stone and never catch fire. The living hedge costs a quarter less. Must stand on poor, stony ground.' },
+    post: { name: 'Silver landing', desc: 'Traders of the far shores', does: 'On a path that runs to the edge of the map, traders come: 2 gold a month for each pavilion, up to 10 for each landing.' },
+    barracks: { name: 'Warden hall', desc: 'The Wardens of the wood', does: 'A company of 12 Wardens meets every raid, anywhere in the wood.' },
+    wall: { name: 'Living hedge', desc: 'Drag to grow a thorn hedge', does: 'Drag to grow a hedge of thorn, like a path; where it crosses a path it opens into a gate. Raiders must hack through, so defenders count half again as many behind it. Every 20 tiles cost 1 gold a month.' },
+    gate: { name: 'Hedge gate', desc: 'An arch of living trees', does: 'A gate where the hedge crosses a path.' },
   },
   dwarves: {
     cottage: { name: 'Stone house', desc: 'Houses one clan family', does: 'Home for a family of up to 6, cut into the rock.' },
@@ -100,6 +109,16 @@ export const NAMES: Record<Race, Partial<Record<BuildingType | 'road', Named>>> 
     inn: { name: 'Brewhall', desc: 'Dwarven ale, famous far and wide', does: 'Dwarves are much happier within 9 tiles, travellers pay for ale and beds, and newcomers ask to settle twice as often. More than one brewhall for every 150 dwarves starts brawls. Homes need one in reach to grow to level 3.' },
     school: { name: 'Rune school', desc: 'Runes, reckoning and craft', does: 'Great forges and iron mills within 9 tiles work 10% better. Homes need one in reach to grow to level 3.' },
     granary: { name: 'Larder-hold', desc: 'Cool stone vaults of food', does: 'Holds 400 more food, and halves what raiders steal or floods spoil from the stores.' },
+    hunt: { name: 'Hunter’s lodge', desc: 'Goat and boar from the slopes', does: 'Hunters bring in up to 18 food a month from forest within 4 tiles, in every season but winter.' },
+    fishery: { name: 'Fish trap', desc: 'Iron grates in the cold stream', does: 'Catches 24 food a month, half that in winter. Must stand beside water.' },
+    orchard: { name: 'Mushroom garden', desc: 'Giant caps in stone beds', does: 'From its third year, grows 40 food a month in summer and autumn. Dwarves within 5 tiles like a good mushroom.' },
+    bakery: { name: 'Stone oven', desc: 'Dark rye and hard biscuit', does: 'Beside an iron mill (within 2 tiles), its barns feed 15% more. The smell of bread lifts the mood of homes within 7 tiles.' },
+    timber: { name: 'Timber yard', desc: 'Pine for props and beams', does: 'Anything built within 8 tiles costs 15% less.' },
+    quarry: { name: 'Deep quarry', desc: 'Granite from the roots of the hill', does: 'Homes within 8 tiles are built in granite and never catch fire. Stone walls cost a quarter less. Must stand on poor, stony ground.' },
+    post: { name: 'Caravan gate', desc: 'Caravans from the lowlands', does: 'On a road that runs to the edge of the map, caravans come: 2 gold a month for each trade hall, up to 10 for each gate.' },
+    barracks: { name: 'Hold-guard barracks', desc: 'The Hold-guard', does: 'A garrison of 12 axes meets every raid, anywhere in the hold.' },
+    wall: { name: 'Stone wall', desc: 'Drag to raise a wall', does: 'Drag to raise a stone wall, like a road; where it crosses a road it becomes a gate. Raiders must break through, so defenders count half again as many behind it. Every 20 tiles cost 1 gold a month.' },
+    gate: { name: 'Stone gate', desc: 'Iron doors and runes', does: 'A gate where the wall crosses a road.' },
   },
   orcs: {
     cottage: { name: 'Hut', desc: 'Packs in a brood', does: 'Home for a brood of up to 6.' },
@@ -118,8 +137,19 @@ export const NAMES: Record<Race, Partial<Record<BuildingType | 'road', Named>>> 
     inn: { name: 'Captive pits', desc: 'Pens for the taken', does: 'Each pit holds 20 more captives, so raiding parties can take more. Captives fill jobs but never breed. Huts need one in reach to grow to level 3.' },
     school: { name: 'Whelp pit', desc: 'Whelps learn to fight', does: 'War forges and slag pits within 9 tiles work 10% better. Huts need one in reach to grow to level 3.' },
     granary: { name: 'Gut store', desc: 'Salted meat and worse', does: 'Holds 400 more food, and halves what raiders steal or floods spoil from the stores.' },
+    fishery: { name: 'Eel pit', desc: 'Eels in the muck', does: 'Catches 24 food a month, half that in winter. Must stand beside water.' },
+    orchard: { name: 'Thorn patch', desc: 'Black berries, sharp thorns', does: 'From its third year, yields 40 food a month in summer and autumn. Orcs within 5 tiles fight over the berries, and Fear slips a little.' },
+    bakery: { name: 'Grub kitchen', desc: 'Swill and worse', does: 'Beside a slag pit (within 2 tiles), its pens feed 15% more. Hot grub keeps huts within 7 tiles quiet.' },
+    timber: { name: 'Chop pit', desc: 'Hack the trees down', does: 'Anything built within 8 tiles costs 15% less.' },
+    quarry: { name: 'Slave quarry', desc: 'Captives cut black rock', does: 'Huts within 8 tiles are built in black rock and never catch fire. Spike walls cost a quarter less. Must stand on poor, stony ground.' },
+    post: { name: 'Tribute post', desc: 'Tribute from the weak', does: 'On a road that runs to the edge of the map, lesser tribes bring tribute: 2 gold a month for each loot den, up to 10 for each post.' },
+    wall: { name: 'Spike wall', desc: 'Drag to raise sharpened stakes', does: 'Drag to raise a wall of stakes, like a road; where it crosses a road it becomes a gate. Raiders must break through, so defenders count half again as many behind it. Every 20 tiles cost 1 gold a month.' },
+    gate: { name: 'Spike gate', desc: 'Iron and skulls', does: 'A gate where the wall crosses a road.' },
   },
 };
+
+/** What a race never builds: elves fell no trees for timber; orcs keep war camps and warg kennels instead (their own, later). */
+export const NOT_BUILT: Record<Race, BuildingType[]> = { humans: [], elves: ['timber'], dwarves: [], orcs: ['hunt', 'barracks'] };
 
 /** A home's name at each level, as each race builds it. */
 export const HOUSE_NAMES: Record<Race, [string, string, string]> = {

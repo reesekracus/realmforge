@@ -2,7 +2,8 @@ import { BUILD, CLEAR_COST, def, tierOf, tierRank } from './catalog';
 import { Building, BuildingType, GameMap, Tile, generateDeep, generateMap, reveal, tileAt } from './map';
 import { ThreatState, newThreats } from './threats';
 import { Race, RULES } from './races';
-import { INFO } from './peoples';
+import { INFO, NOT_BUILT } from './peoples';
+import { fertility, inReach } from './reach';
 
 export type Tool = BuildingType | 'road';
 
@@ -60,8 +61,8 @@ export interface News { m: number; text: string; x?: number; y?: number; kind?: 
 
 export interface MonthReport {
   homes: number; workers: number; jobs: number; staffing: number;
-  food: { grown: number; eaten: number; fed: number; farms: number; soil: number; millBonus: number; toolBonus: number; season: number; mushrooms?: number; bought?: number };
-  gold: { tithe: number; fees: number; upkeep: number; wages?: number; roads: number; firewood: number; net: number; mines?: number; trade?: number; travellers?: number; upgrades?: number };
+  food: { grown: number; eaten: number; fed: number; farms: number; soil: number; millBonus: number; toolBonus: number; season: number; mushrooms?: number; bought?: number; hunted?: number; fished?: number; fruit?: number; bakeBonus?: number };
+  gold: { tithe: number; fees: number; upkeep: number; wages?: number; roads: number; firewood: number; net: number; mines?: number; trade?: number; travellers?: number; upgrades?: number; caravans?: number };
   /** Homes at levels 1, 2 and 3, and how many grew or slipped back this month. */
   levels?: [number, number, number]; grew?: number; slipped?: number;
   people: { births: number; settlers: number; deaths: number; leaving: number; grownUp: number; kids: number; adults: number; elders: number; families: number; cold?: number; captives?: number; taken?: number; escaped?: number; revolt?: [number, number] | null };
@@ -97,9 +98,13 @@ export const defOf = (s: GameState, tool: Tool) => def(s.race, tool, inDeep(s) &
 
 /** Gold needed to place `tool` at x,y (including clearing trees), or Infinity off the map. */
 export function costAt(s: GameState, tool: Tool, x: number, y: number) {
-  const t = tileAt(mapOf(s), x, y);
+  const m = mapOf(s), t = tileAt(m, x, y);
   if (!t) return Infinity;
-  return defOf(s, tool).cost + (t.g === 'forest' ? CLEAR_COST : 0);
+  const base = defOf(s, tool).cost;
+  if (tool === 'wall' || tool === 'gate') return m.buildings.some((b) => b.type === 'quarry' && !b.ruin) ? Math.ceil(base * 0.75) : base;
+  // A timber yard close by cuts the cost of anything built near it.
+  const timber = tool !== 'road' && !inDeep(s) && m.buildings.some((b) => b.type === 'timber' && !b.ruin && inReach('timber', b.x, b.y, x, y));
+  return Math.round(base * (timber ? 0.85 : 1)) + (t.g === 'forest' ? CLEAR_COST : 0);
 }
 
 /** The seam a new mine shaft at x,y would work: one beside it that no other shaft works yet. */
@@ -121,12 +126,18 @@ export function whyNot(s: GameState, tool: Tool, x: number, y: number): string {
   const d = defOf(s, tool);
   if (inDeep(s)) return whyNotDeep(s, m, tool, x, y);
   if (d.deep) return 'Only in the Deep';
+  if (tool !== 'road' && NOT_BUILT[s.race ?? 'humans'].includes(tool)) return `${INFO[s.race ?? 'humans'].tag} never build one`;
   if (d.tier && tierRank(tierOf(s.people)) < tierRank(d.tier)) return `Unlocks at ${d.tier}`;
   if (t.g === 'water') return 'On water';
   if (t.b >= 0) return 'Already built here';
   if (tool === 'road') {
     if (t.g === 'road' || t.g === 'bridge') return 'Already a road';
     if (t.g === 'field') return 'On farmland';
+  } else if (d.drawn || tool === 'gate') {
+    // Walls need no road beside them; across a road they become a gate.
+    if (t.g === 'bridge') return 'On a bridge';
+    if (t.g === 'field') return 'On farmland';
+    if ((tool === 'gate') !== (t.g === 'road')) return tool === 'gate' ? 'Gates go on roads' : 'On a road';
   } else {
     if (t.g === 'road' || t.g === 'bridge') return 'On a road';
     if (t.g === 'field') return 'On farmland';
@@ -134,6 +145,7 @@ export function whyNot(s: GameState, tool: Tool, x: number, y: number): string {
     const nb = N4.map(([dx, dy]) => tileAt(m, x + dx, y + dy));
     if (!nb.some(isRoad)) return 'Needs a road next to it';
     if (d.bank && !nb.some((n) => n?.g === 'water')) return 'Needs a riverbank';
+    if (tool === 'quarry' && fertility(m)[y * m.size + x] >= 0.9) return 'Needs poor, stony ground';
   }
   if (s.gold < costAt(s, tool, x, y)) return 'Not enough gold';
   return '';
@@ -192,7 +204,7 @@ export function placeBuilding(s: GameState, type: BuildingType, x: number, y: nu
   s.gold -= cost;
   if (t.g === 'forest') { t.g = 'grass'; s.felled = (s.felled ?? 0) + 1; }
   t.b = m.buildings.length;
-  m.buildings.push({ type, x, y });
+  m.buildings.push({ type, x, y, at: s.month });
   for (const f of fields) m.tiles[f].g = 'field';
   return { tiles: [i, ...fields], label: name, ...(inDeep(s) ? { deep: true } : {}) };
 }
@@ -240,6 +252,34 @@ export function placeRoad(s: GameState, path: { x: number; y: number }[], undo: 
   s.gold -= total;
   for (const i of take) { if (m.tiles[i].g === 'forest') s.felled = (s.felled ?? 0) + 1; m.tiles[i].g = 'road'; }
   return { tiles: take, label: 'Road' };
+}
+
+/** Raises a wall along a path, as one undo step: a gate where it crosses a road, wall everywhere else it can stand. */
+export function placeWall(s: GameState, path: { x: number; y: number }[], undo: UndoStep[]): Change | null {
+  const m = mapOf(s);
+  if (inDeep(s)) return null;
+  const take: { i: number; type: BuildingType; cost: number }[] = [];
+  let total = 0;
+  for (const p of path) {
+    const t = tileAt(m, p.x, p.y);
+    if (!t) continue;
+    const type: BuildingType = t.g === 'road' ? 'gate' : 'wall';
+    const why = whyNot(s, type, p.x, p.y);
+    if (why && why !== 'Not enough gold') continue;
+    const c = costAt(s, type, p.x, p.y) + (t.g === 'forest' ? CLEAR_COST : 0);
+    if (total + c > s.gold) break;
+    total += c; take.push({ i: p.y * m.size + p.x, type, cost: c });
+  }
+  if (!take.length) return null;
+  undo.push(snapshot(s, take.map((k) => k.i), take.length > 1 ? `${take.length} walls` : 'Wall', total));
+  s.gold -= total;
+  for (const { i, type } of take) {
+    const t = m.tiles[i];
+    if (t.g === 'forest') { t.g = 'grass'; s.felled = (s.felled ?? 0) + 1; }
+    t.b = m.buildings.length;
+    m.buildings.push({ type, x: i % m.size, y: (i / m.size) | 0, at: s.month });
+  }
+  return { tiles: take.map((k) => k.i), label: defOf(s, 'wall').name };
 }
 
 function whyNotRoadIgnoringGold(s: GameState, x: number, y: number) {
