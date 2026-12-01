@@ -506,7 +506,7 @@ const toolHooks = {
     }
     const ch = placeRoad(s, path, undo);
     if (!ch) { toast(r.last || 'Nothing to build there'); return; }
-    changed(ch, inDeep(s) ? 'Tunnel dug' : ch.bridges ? `Bridge built across the river${ch.tiles.length > ch.bridges ? `, with ${ch.tiles.length - ch.bridges} road` : ''}` : ch.tiles.length > 1 ? `${ch.tiles.length} roads laid` : 'Road laid');
+    changed(ch, inDeep(s) ? 'Tunnel dug' : ch.bridges ? `Bridge built across the river${ch.tiles.length > ch.bridges ? `, with ${ch.tiles.length - ch.bridges} ${ch.tiles.length - ch.bridges > 1 ? 'tiles' : 'tile'} of road` : ''}` : ch.tiles.length > 1 ? `${ch.tiles.length} roads laid` : 'Road laid');
     if (ch.found?.length) foundInDeep(ch.found);
     advanceGuide('road');
   },
