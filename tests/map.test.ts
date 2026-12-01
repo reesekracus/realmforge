@@ -13,9 +13,11 @@ describe('human start map', () => {
   });
 
   it('has a river crossing the whole map', () => {
+    // Every column has the river in it, near its centre line (it bends away from the hall).
     for (let x = 0; x < m.size; x++) {
-      const t = tileAt(m, x, riverY(x, m.size));
-      if (t) expect(['water', 'bridge']).toContain(t.g);
+      const y0 = riverY(x, m.size);
+      const wet = Array.from({ length: 13 }, (_, k) => tileAt(m, x, y0 - 10 + k)).some((t) => t && ['water', 'bridge'].includes(t.g));
+      if (y0 >= 0 && y0 < m.size) expect(wet).toBe(true);
     }
   });
 

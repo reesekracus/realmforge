@@ -8,7 +8,7 @@ import { play } from './bot';
 it.skipIf(!process.env.MATURE)('mature cities', () => {
   for (const race of ['humans', 'elves', 'dwarves', 'orcs']) {
     const s = newGame(11, race); const undo = [];
-    for (let i = 0; i < 300; i++) { if (i % 2 === 0) play(s, undo); stepMonth(s); stepThreats(s); }
+    for (let i = 0; i < Number(process.env.MONTHS ?? 300); i++) { if (i % 2 === 0) play(s, undo); stepMonth(s); stepThreats(s); }
     writeFileSync(`${process.env.MATURE}/${race}.json`, JSON.stringify(s));
   }
 }, 600000);

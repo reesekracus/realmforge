@@ -999,7 +999,16 @@ function council(r: MonthReport): [string, string, string][] {
     : 'The streets are safe and the gates are kept.']);
   const free = r.homes - s.people, d = r.demand;
   const top = d.homes >= d.markets && d.homes >= d.workshops ? 'Families are waiting for cottages.' : d.markets >= d.workshops ? (r.reach.trade < 0.75 ? 'Some homes are far from any market. Build a stall near them.' : 'The markets are crowded. Build another stall.') : 'Idle hands want work. A smithy or a mill would help.';
-  out.push(['hammer', 'The Master Builder', `We have ${fmt(Math.max(0, free))} free bed${free === 1 ? '' : 's'}. ${top}`]);
+  // A big city grows by raising its homes to the top level: say what holds most of them back.
+  let grow = '';
+  if (tierRank(tierOf(s.people)) >= 2) {
+    const mid = s.map.buildings.filter((b) => b.type === 'cottage' && !b.ruin && b.lvl === 2);
+    const miss: Record<string, number> = {};
+    for (const b of mid) for (const [k, ok] of homeNeeds(s, b, 3)) if (!ok && k !== 'town') miss[k] = (miss[k] ?? 0) + 1;
+    const [k, n] = Object.entries(miss).sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
+    if (n >= 5) grow = ` ${n} homes could grow to the top level with a ${D(k as Tool).name.toLowerCase()} in reach.`;
+  }
+  out.push(['hammer', 'The Master Builder', `We have ${fmt(Math.max(0, free))} free bed${free === 1 ? '' : 's'}. ${top}${grow}`]);
   const rows = r.mood.slice(1).sort((a, b) => a[1] - b[1]);
   const worst = rows[0], best = rows[rows.length - 1];
   if (s.deep) {
