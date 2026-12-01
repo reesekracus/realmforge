@@ -74,6 +74,7 @@ export function play(s: GameState, undo: UndoStep[]) {
   if (tierOf(s.people) !== 'Hamlet' && (r.reach.safety < 0.8 || s.people > s.map.buildings.filter((b) => b.type === 'watch').length * 150)) build('watch');
   if (r.demand.workshops > 50) build(s.map.buildings.some((b) => b.type === 'smithy') && s.gold > 300 ? 'mill' : 'smithy');
   if (tierOf(s.people) === 'Town' && !s.map.buildings.some((b) => b.type === 'chapel')) build('chapel');
+  // Homes grow to the top level only with a chapel in reach, so a growing city keeps building them.
   // The services: a well for every street, then a green, healers, inns, schools and granaries as the town grows.
   const has = (t: BuildingType) => s.map.buildings.filter((b) => b.type === t && !b.ruin).length;
   const homes = s.map.buildings.filter((b) => b.type === 'cottage' && !b.ruin);
@@ -95,6 +96,7 @@ export function play(s: GameState, undo: UndoStep[]) {
   want('healer', 400, 'Village', 200);
   want('inn', 400, 'Village', 220);
   want('school', 600, 'Town', 260);
+  want('chapel', 500, 'Town', 250);
   // Food, crafts and trade as the town grows.
   if (s.race !== 'elves' && has('timber') < Math.ceil(s.people / 500) && s.gold > 150) build('timber');
   want('orchard', 300, 'Village', 200);

@@ -53,7 +53,7 @@ export interface GameMap {
   opened?: number;
 }
 
-export const MAP_SIZE = 48;
+export const MAP_SIZE = 64;
 
 export const tileAt = (m: GameMap, x: number, y: number): Tile | undefined =>
   x >= 0 && y >= 0 && x < m.size && y < m.size ? m.tiles[y * m.size + x] : undefined;
