@@ -26,6 +26,7 @@ import {
   Clash, SlotMeta, SlotRow, Sync, account, fingerprint, allSaves, deleteSave, deviceName, fetchSave, local, localOnly, newSlotId, pack, saveNew, signOut, when,
 } from './cloud';
 import { showLogin } from './login';
+import { AUTOSAVES, Graphics, TEXT_SIZES, onPrefs, prefs, setPref } from './prefs';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const $$ = (s: string) => [...document.querySelectorAll<HTMLElement>(s)];
@@ -226,8 +227,41 @@ async function askLogin(canClose = false, mode?: 'create' | 'signin') {
 }
 
 /** What next month looks like if nothing changes: drives the breakdowns and the demand meter. */
-let fc: MonthReport = forecast();
-function forecast() { return stepMonth(JSON.parse(JSON.stringify(s)) as GameState); }
+/** Next month as the city stands now: the forecast behind every number on screen. */
+const forecastNow = () => stepMonth(JSON.parse(JSON.stringify(s)) as GameState);
+let fc: MonthReport = forecastNow();
+/**
+ * The forecast is worked out in a Web Worker, so dragging the tithe or placing homes in a big city
+ * never stutters. The numbers on screen catch up a moment later; a newer ask replaces an older one.
+ */
+let fcWorker: Worker | null = null, fcAsk = 0, fcBusy = false, fcAgain = false;
+try {
+  fcWorker = new Worker(new URL('./forecast.worker.ts', import.meta.url), { type: 'module' });
+  fcWorker.onmessage = (e: MessageEvent<{ id: number; r?: MonthReport }>) => {
+    fcBusy = false;
+    if (fcAgain) { fcAgain = false; askForecast(); return; }
+    if (e.data.r && e.data.id === fcAsk) { fc = e.data.r; forecastArrived(); }
+  };
+  fcWorker.onerror = () => { fcWorker = null; fc = forecastNow(); forecastArrived(); };
+} catch { fcWorker = null; }
+function askForecast() {
+  if (fcBusy) { fcAgain = true; return; }
+  fcBusy = true;
+  try { fcWorker!.postMessage({ id: ++fcAsk, s }); } catch { fcWorker = null; fcBusy = false; fc = forecastNow(); forecastArrived(); }
+}
+/** Returns the forecast on hand and asks for a fresh one. */
+function forecast(): MonthReport {
+  if (!fcWorker) return forecastNow();
+  askForecast();
+  return fc;
+}
+/** A fresh forecast came back: bring the numbers on screen up to date, without redrawing a slider being dragged. */
+function forecastArrived() {
+  hud();
+  if (document.getElementById('titheR')) { const g = document.getElementById('goldRows'); if (g) g.innerHTML = goldRows(fc); return; }
+  if (sheet && sheet !== 'saves' && sheet !== 'settings') renderSheet();
+  if (isBrowser() || !$('#build').hidden) renderCards();
+}
 
 /* ---------- layout: phone below 900 px wide, browser layout above ---------- */
 const wide = matchMedia('(min-width: 900px)');
@@ -528,13 +562,14 @@ function onTap(sx: number, sy: number, touch: boolean) {
 /* ---------- time ---------- */
 /** One month at 1×: 20 seconds, so a year takes about four minutes (in line with other city builders). */
 const MONTH_MS = 20000;
-let acc = 0, lastT = performance.now(), running = false;
+let acc = 0, lastT = performance.now(), running = false, savedAt = lastT;
 function frame(now: number) {
   const dt = Math.min(250, now - lastT); lastT = now;
   if (running && !s.paused && !document.hidden) {
     acc += dt * s.speed;
     if (acc >= MONTH_MS) { acc -= MONTH_MS; month(); }
     raidNews(acc / MONTH_MS);
+    if (now - savedAt >= prefs.autosave * 1000) { savedAt = now; save(); }
   }
   requestAnimationFrame(frame);
 }
@@ -580,8 +615,13 @@ function month() {
   hud();
   if (sheet && sheet !== 'saves') renderSheet();
   if (isBrowser() || !$('#build').hidden) renderCards();
-  if (s.month % 3 === 0) save();
 }
+
+onPrefs((_, k) => {
+  for (const v of [land, deepView]) v?.applyPrefs();
+  if (k === 'colorblind') drawOverlay();
+  if (k === 'text') { world?.invalidate(); placeTag(); }
+});
 
 function setSpeed(sp: GameState['speed'] | 0) {
   if (sp === 0) s.paused = true; else { s.paused = false; s.speed = sp; }
@@ -713,12 +753,24 @@ function renderSheet() {
       + (news.length ? `<div class="slab" style="margin-top:6px"><span>The crier’s record</span></div><div class="rows">${news.slice(-6).reverse().map((n) => row(n.text, `${SEASONS[Math.floor((n.m % 12) / 3)]} ${Math.floor(n.m / 12) + 1}`)).join('')}</div>` : '');
   } else if (sheet === 'settings') {
     title = 'Settings';
-    body = `<div><div class="slab"><span>Speed</span><b>${s.paused ? 'Paused' : s.speed + '×'}</b></div>
-      <div class="seg" style="margin-top:8px">${[0, 1, 2, 3].map((v) => `<button data-sp="${v}" aria-pressed="${v === 0 ? s.paused : !s.paused && s.speed === v}">${v ? v + '×' : 'Pause'}</button>`).join('')}</div></div>
-      <div><div class="slab"><span>Threats</span><b>${LEVELS[threats().level].name}</b></div>
-      <div class="seg" style="margin-top:8px">${(Object.keys(LEVELS) as ThreatLevel[]).map((k) => `<button data-lv="${k}" aria-pressed="${threats().level === k}">${LEVELS[k].name}</button>`).join('')}</div>
-      <p class="hint" style="margin:8px 0 0">${threats().level === 'peaceful' ? 'Peaceful turns off raids and wolves. Fires, floods and hard winters still happen, gently.' : threats().level === 'gentle' ? 'Gentle: threats come half as often and bands are smaller.' : threats().level === 'harsh' ? 'Harsh: threats come more often and bands are bigger.' : 'Every threat is warned before it arrives. Peaceful turns raids off.'}</p></div>
-      ${loginBlock()}
+    const seg = (key: string, opts: [string | number, string][], cur: string | number, label: string) =>
+      `<div class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => `<button data-pref="${key}" data-v="${v}" aria-pressed="${v === cur}">${l}</button>`).join('')}</div>`;
+    const tog = (key: string, on: boolean, label: string, note: string) =>
+      `<div class="opt"><span>${label}<br><span class="hint">${note}</span></span><button class="tog" data-pref="${key}" data-v="${on ? 0 : 1}" aria-pressed="${on}" aria-label="${label}"></button></div>`;
+    const lvNote = threats().level === 'peaceful' ? 'Peaceful turns off raids and wolves. Fires, floods and hard winters still happen, gently.' : threats().level === 'gentle' ? 'Gentle: threats come half as often and bands are smaller.' : threats().level === 'harsh' ? 'Harsh: threats come more often and bands are bigger.' : 'Every threat is warned before it arrives. Peaceful turns raids off.';
+    body = `${loginBlock()}
+      <div class="sgroup"><div class="slab"><span>Game</span></div>
+        <div class="opt"><span>Speed</span>${seg('speed', [[0, 'Pause'], [1, '1×'], [2, '2×'], [3, '3×']], s.paused ? 0 : s.speed, 'Game speed')}</div>
+        <div class="opt"><span>Threats<br><span class="hint">${lvNote}</span></span>${seg('level', (Object.keys(LEVELS) as ThreatLevel[]).map((k) => [k, LEVELS[k].name]), threats().level, 'Threat level')}</div>
+        <div class="opt"><span>Autosave<br><span class="hint">Also saved after everything you build.</span></span>${seg('autosave', AUTOSAVES, prefs.autosave, 'Autosave every')}</div></div>
+      <div class="sgroup"><div class="slab"><span>Display</span></div>
+        <div class="opt"><span>Graphics<br><span class="hint">${prefs.graphics === 'high' ? 'Sharpest map, for newer devices.' : prefs.graphics === 'balanced' ? 'A little softer, and lighter on the phone.' : 'Softest map, for older phones.'}</span></span>${seg('graphics', [['high', 'High'], ['balanced', 'Balanced'], ['low', 'Low']], prefs.graphics, 'Graphics quality')}</div>
+        ${tog('battery', prefs.battery, 'Battery saver', 'Fewer frames, lighter weather and smoke. The town still lives.')}
+        <div class="opt"><span>Frame rate</span>${seg('fps', [[30, '30 fps'], [60, '60 fps']], prefs.battery ? 30 : prefs.fps, 'Frame rate')}</div>
+        <div class="opt"><span>Text size</span>${seg('text', TEXT_SIZES, prefs.text, 'Text size')}</div>
+        ${tog('colorblind', prefs.colorblind, 'Colorblind colours', 'Overlays use blue and orange, which stay apart for every kind of colour blindness. Patterns are always on.')}
+        ${tog('reduceMotion', prefs.reduceMotion, 'Reduce motion', 'Stills smoke, trees, water, snow and townsfolk, and stops sliding panels.')}</div>
+      ${isBrowser() ? `<div class="sgroup"><div class="slab"><span>Keys</span></div><p class="hint keys"><span class="kbd">B</span> build <span class="kbd">R</span> road <span class="kbd">O</span> overlays <span class="kbd">C</span> Council <span class="kbd">P</span> settings <span class="kbd">Space</span> pause <span class="kbd">1 2 3</span> speed <span class="kbd">Ctrl Z</span> undo <span class="kbd">Esc</span> cancel <span class="kbd">WASD</span> move <span class="kbd">+ −</span> zoom <span class="kbd">Tab</span> moves between buttons</p></div>` : ''}
       <div class="btnrow"><button class="btn sec" id="guideBtn">Show the guide again</button><button class="btn sec" id="resetBtn">Start a new realm</button></div>`;
   } else if (sheet === 'saves') {
     title = 'Saves';
@@ -791,8 +843,16 @@ function renderSheet() {
     s.tithe = Number(range.value); fc = forecast();
     $('#titheV').textContent = `${s.tithe}%`; $('#goldRows').innerHTML = goldRows(fc); hud(); save();
   };
-  $$('[data-sp]').forEach((b) => (b.onclick = () => setSpeed(Number(b.dataset.sp) as 0 | 1 | 2 | 3)));
-  $$('[data-lv]').forEach((b) => (b.onclick = () => setLevel(b.dataset.lv as ThreatLevel)));
+  $$('[data-pref]').forEach((b) => (b.onclick = () => {
+    const k = b.dataset.pref!, v = b.dataset.v!;
+    if (k === 'speed') setSpeed(Number(v) as 0 | 1 | 2 | 3);
+    else if (k === 'level') setLevel(v as ThreatLevel);
+    else if (k === 'graphics') setPref('graphics', v as Graphics);
+    else if (k === 'battery' || k === 'colorblind' || k === 'reduceMotion') setPref(k, v === '1');
+    else if (k === 'fps') { setPref('battery', false); setPref('fps', Number(v) as 30 | 60); }
+    else if (k === 'text' || k === 'autosave') setPref(k, Number(v));
+    if (sheet === 'settings') { const y = $('#infoB').scrollTop; renderSheet(); $('#infoB').scrollTop = y; document.querySelector<HTMLElement>(`[data-pref="${k}"][aria-pressed="true"]`)?.focus(); }
+  }));
   const rb = document.getElementById('rebuildBtn');
   if (rb && typeof sheet === 'object' && 'x' in sheet) {
     const { x, y } = sheet;
@@ -986,12 +1046,16 @@ function goldRows(r: MonthReport) {
 addEventListener('keydown', (e) => {
   const tg = e.target as HTMLElement;
   if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA')) return;
-  if (e.key === 'Escape') { if (tool) setTool(null); else if (sheet) { closeInfo(); world?.clearMarks(); } else openBuild(false); }
+  if (tg && tg.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+  if (e.key === 'Escape') { if (tool) setTool(null); else if (!$('#ovl').hidden) $('#ovl').hidden = true; else if (sheet) { closeInfo(); world?.clearMarks(); } else openBuild(false); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); }
   else if (e.key === ' ') { e.preventDefault(); setSpeed(s.paused ? s.speed : 0); }
   else if (e.key === '1' || e.key === '2' || e.key === '3') setSpeed(Number(e.key) as 1 | 2 | 3);
   else if ((e.key === 'b' || e.key === 'B') && !isBrowser()) openBuild($('#build').hidden);
   else if (e.key === 'r' || e.key === 'R') { tab = 'roads'; setTool(tool === 'road' ? null : 'road'); }
+  else if (e.key === 'o' || e.key === 'O') { const o = $('#ovl'); o.hidden = !o.hidden; if (!o.hidden) { closeInfo(); o.querySelector('button')?.focus(); } }
+  else if (e.key === 'c' || e.key === 'C') { if (sheet === 'council') closeInfo(); else openStat('council'); }
+  else if (e.key === ',' || e.key === 'p' || e.key === 'P') { if (sheet === 'settings') closeInfo(); else openStat('settings'); }
 });
 
 /* ---------- not in this build yet ---------- */
@@ -1199,28 +1263,32 @@ function drawOverlay(placing?: { type: BuildingType; x: number; y: number }) {
   const k = placing ? forTool[placing.type] ?? overlay : overlay;
   const lg = $('#legend');
   if (!k) { world.showOverlay(null); lg.hidden = true; return; }
-  const n = s.map.size, cells: { i: number; color: number; alpha: number }[] = [];
+  const n = s.map.size, cells: { i: number; color: number; alpha: number; mark?: 'dot' | 'cross' | 'hatch' }[] = [];
+  const cb = prefs.colorblind, sw = (css: string, mark: string) => `<span class="sw ${mark}" style="background-color:${css}"></span>`;
   if (k === 'soil') {
     const f = fertility(s.map);
+    const [poor, rich] = cb ? [0xe69f00, 0x0072b2] : [0x9a6a3a, 0x6fcf4a];
     s.map.tiles.forEach((t, i) => {
       if (t.g === 'water' || t.g === 'bridge' || t.g === 'road') return;
       const v = Math.max(0, Math.min(1, (f[i] - 0.72) / 0.6));
-      cells.push({ i, color: mix(0x9a6a3a, 0x6fcf4a, v), alpha: 0.42 });
+      cells.push({ i, color: mix(poor, rich, v), alpha: cb ? 0.5 : 0.42, ...(v < 0.35 ? { mark: 'hatch' as const } : v > 0.7 ? { mark: 'dot' as const } : {}) });
     });
-    lg.innerHTML = `<span class="sw" style="background:#9a6a3a"></span>Poor soil <span class="sw" style="background:#6fcf4a"></span>Rich soil`;
+    lg.innerHTML = `<span class="li">${sw(hex(poor), 'hatch')}Poor soil</span><span class="li">${sw(hex(rich), 'dot')}Rich soil</span>`;
   } else {
     const o = OVL[k], cov = coverage(s.map, ...o.types);
+    const yes = cb ? 0x0072b2 : o.color, no = cb ? 0xe69f00 : 0xd0604a;
     for (let i = 0; i < n * n; i++) {
       const x = i % n, y = (i / n) | 0;
       const fresh = !!placing && !cov[i] && inReach(placing.type, placing.x, placing.y, x, y);
-      if (cov[i] || fresh) cells.push({ i, color: o.color, alpha: fresh ? 0.5 : 0.34 });
+      if (cov[i] || fresh) cells.push({ i, color: yes, alpha: fresh ? 0.5 : cb ? 0.42 : 0.34, mark: 'dot' });
     }
-    for (const b of s.map.buildings) if (D(b.type).homes && !b.ruin && !cov[b.y * n + b.x] && !(placing && inReach(placing.type, placing.x, placing.y, b.x, b.y))) cells.push({ i: b.y * n + b.x, color: 0xd0604a, alpha: 0.55 });
-    lg.innerHTML = `<span class="sw" style="background:${o.css}"></span>${o.label} <span class="sw" style="background:#D0604A"></span>${o.none}`;
+    for (const b of s.map.buildings) if (D(b.type).homes && !b.ruin && !cov[b.y * n + b.x] && !(placing && inReach(placing.type, placing.x, placing.y, b.x, b.y))) cells.push({ i: b.y * n + b.x, color: no, alpha: 0.6, mark: 'cross' });
+    lg.innerHTML = `<span class="li">${sw(hex(yes), 'dot')}${o.label}</span><span class="li">${sw(hex(no), 'cross')}${o.none}</span>`;
   }
   world.showOverlay(cells);
   lg.hidden = false;
 }
+const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
 const mix = (a: number, b: number, t: number) => {
   const ch = (sh: number) => Math.round(((a >> sh) & 255) + ((((b >> sh) & 255) - ((a >> sh) & 255)) * t));
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
@@ -1427,6 +1495,8 @@ crier(loaded.resumed ? `Welcome back to ${CITY}.` : `Welcome to ${CITY}. Drag to
 (window as unknown as { realmforge: unknown }).realmforge = {
   get world() { return world; }, state: s, undo, month, setTool, build, whyNot: (t: Tool, x: number, y: number) => whyNot(s, t, x, y),
   setLayer, summonWarlord, newcomers, changed, openBuilding, renderCards,
+  /** Homes an overlay marks as left out (for screenshots of the pattern). */
+  uncovered: (k: Exclude<Overlay, 'soil'>) => { const cov = coverage(s.map, ...OVL[k].types); return s.map.buildings.filter((b) => D(b.type).homes && !b.ruin && !cov[b.y * s.map.size + b.x]).map((b) => ({ x: b.x, y: b.y })); },
   raiseWonder: () => { const why = raiseWonder(s); if (!why) { undo.length = 0; const w = wonderOf(s)!; (s.deep?.buildings.includes(w) ? deepView : land)?.refresh([w.y * mapOf(s).size + w.x]); fc = forecast(); hud(); } return why; },
   holdRite: (k: RiteKind) => { const why = holdRite(s, k); if (!why) { fc = forecast(); hud(); } return why; },
   /** Raises a wall along a path, as the drag tool does. */

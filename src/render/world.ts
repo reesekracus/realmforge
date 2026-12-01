@@ -1,9 +1,10 @@
 import { Application, Assets, Container, Culler, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
 import { GameMap, BuildingType } from '../game/map';
-import { CHUNK, GS, GroundTextures, Paint, chunkRect, paintChunk } from './ground';
+import { CHUNK, GS, GroundPainter, GroundTextures, Paint, chunkRect, packTiles, PackedMap } from './ground';
 import { TH, TW, isoX, isoY, tileFromWorld } from './iso';
 import { Camera, ToolHooks } from './camera';
 import { Fire, Life } from './life';
+import { frameCap, pixelRatio, prefs } from '../prefs';
 import { FOLK, FolkKind, RAID, Walkers } from './walkers';
 import type { Threat } from '../game/threats';
 import { seasonTrees } from './seasonart';
@@ -59,6 +60,9 @@ export class WorldView {
   private dirty = true;
   private ready = false;
   private tex!: GroundTextures;
+  private painter!: GroundPainter;
+  /** The newest paint asked for each chunk: an older picture arriving late is thrown away. */
+  private paintVer = new Map<string, number>();
   private bt: Partial<Record<BuildingType, Texture>> = {};
   /** Grown homes and the lord's hall as the town rises: art by name, null where a race has none yet. */
   private vt = new Map<string, Texture | null>();
@@ -70,12 +74,16 @@ export class WorldView {
   private season = 0;
   private millHollow?: Texture;
   private overlay = new Graphics();
+  /** Overlay badges that must show over the buildings: the cross on a home left out. */
+  private overlayTop = new Graphics({ eventMode: 'none' });
   life!: Life;
   walkers?: Walkers;
   private ruinTex?: Texture;
   private flood = new Graphics();
   private threats: Threat[] = [];
   private fireKey = '';
+  /** With reduce motion, the month progress the raid was last drawn at. */
+  private stillAt = -1;
   /** Game speed (0 when paused) and how far through the month we are: walkers and raids follow it. */
   clock: () => { pace: number; progress: number } = () => ({ pace: 1, progress: 0 });
   private shadow!: Texture;
@@ -99,7 +107,7 @@ export class WorldView {
       backgroundColor: 0x141a10,
       antialias: false,
       autoDensity: true,
-      resolution: Math.min(window.devicePixelRatio || 1, 2),
+      resolution: pixelRatio(),
       preference: 'webgl',
       powerPreference: 'low-power',
     });
@@ -109,7 +117,7 @@ export class WorldView {
     cv.setAttribute('aria-label', 'City map. Drag to move, pinch or scroll to zoom.');
     host.appendChild(cv);
     this.life = new Life(this.objects);
-    this.world.addChild(this.ground, this.flood, this.overlay, this.objects, this.life.air, this.marks, this.ghostLayer);
+    this.world.addChild(this.ground, this.flood, this.overlay, this.objects, this.overlayTop, this.life.air, this.marks, this.ghostLayer);
     this.app.stage.addChild(this.world, this.life.sky);
 
     this.camera = new Camera({
@@ -121,7 +129,7 @@ export class WorldView {
     // Render only when something changed: keeps phones cool and saves battery.
     this.app.ticker.autoStart = false;
     this.app.ticker.stop();
-    let last = performance.now(), lastLife = last;
+    let last = performance.now(), lastLife = last, lastDraw = 0;
     const loop = (now: number) => {
       const dt = now - last; last = now;
       this.camera.update(dt);
@@ -129,10 +137,14 @@ export class WorldView {
         const z = this.camera.s.z, sc = this.app.screen, sec = (now - lastLife) / 1000, c = this.clock();
         this.threatFx(c.progress);
         if (this.life.active) this.life.update(sec, new Rectangle(this.camera.s.x / z, this.camera.s.y / z, sc.width / z, sc.height / z), sc.width, sc.height);
-        if (this.walkers) this.walkers.update(Math.min(sec, 0.1), this.life.active ? c.pace : 0, c.progress, now);
+        // Reduce motion: townsfolk stand still and a raid moves in a few steps, not a smooth animation.
+        if (this.walkers && (this.life.active || Math.abs(c.progress - this.stillAt) >= 0.25)) {
+          if (!this.life.active) this.stillAt = Math.floor(c.progress * 4) / 4;
+          this.walkers.update(this.life.active ? Math.min(sec, 0.1) : 0, this.life.active ? c.pace : 0, this.life.active ? c.progress : this.stillAt, this.life.active ? now : 0);
+        }
         lastLife = now; if (this.life.active || this.threats.length) this.dirty = true;
       }
-      if (this.dirty) { this.apply(); this.app.render(); this.dirty = false; this.onFrame?.(); }
+      if (this.dirty && now - lastDraw >= 1000 / frameCap() - 4) { lastDraw = now; this.apply(); this.app.render(); this.dirty = false; this.onFrame?.(); }
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
@@ -142,6 +154,14 @@ export class WorldView {
   }
 
   invalidate() { this.dirty = true; }
+
+  /** After a display setting changed: sharpness, frame rate and motion. */
+  applyPrefs() {
+    const r = this.app.renderer;
+    if (r.resolution !== pixelRatio()) r.resize(r.screen.width, r.screen.height, pixelRatio());
+    this.life.setActive(!prefs.reduceMotion, r.screen.width, r.screen.height);
+    this.dirty = true;
+  }
 
   /** The tile under a point on the screen (may be off the map). */
   tileAtScreen(sx: number, sy: number) {
@@ -167,6 +187,8 @@ export class WorldView {
     const img = (src: string) => new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = ART + src; });
     const [ground, water, road, field] = await Promise.all(deep ? ['cave_t.jpg', 'dwarves_t_water.jpg', 'dwarves_t_ground.jpg', 'dwarves_t_field.jpg'].map(img) : ['ground', 'water', 'road', 'field'].map((t) => img(`${race}_t_${t}.jpg`)));
     this.tex = { ground, water, road, field };
+    this.painter = new GroundPainter(this.tex);
+    const painterReady = this.painter.start();
 
     // Buildings already standing load first; the rest follow in the background for placing.
     const standing = [...new Set(map.buildings.map((b) => b.type))];
@@ -209,18 +231,22 @@ export class WorldView {
     for (let cy = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++) order.push([cx, cy]);
     const mid = (n - 1) / 2;
     order.sort((a, b) => Math.hypot(a[0] - mid, a[1] - mid) - Math.hypot(b[0] - mid, b[1] - mid));
+    await painterReady;
     let done = 0;
-    for (const [cx, cy] of order) {
-      await nextFrame();
-      this.paint(cx, cy);
-      this.o.onProgress?.(++done, order.length);
-    }
+    const packed = packTiles(map);
+    // All chunks are asked for at once (the worker paints them in turn); each shows as it arrives.
+    await Promise.all(order.map(async ([cx, cy]) => { await this.paint(cx, cy, false, packed); this.o.onProgress?.(++done, order.length); }));
   }
 
-  private paint(cx: number, cy: number, fade = false) {
-    const ch = paintChunk(this.map, this.tex, cx, cy, this.season, this.o.paint);
-    const key = `${cx},${cy}`, old = this.chunks.get(key);
-    const sp = new Sprite({ texture: Texture.from(ch.canvas), x: ch.worldX, y: ch.worldY, scale: 1 / GS, cullable: true });
+  private async paint(cx: number, cy: number, fade = false, packed?: PackedMap) {
+    const key = `${cx},${cy}`, ver = (this.paintVer.get(key) ?? 0) + 1;
+    this.paintVer.set(key, ver);
+    const ch = await this.painter.paint(this.map, cx, cy, this.season, this.o.paint ?? 'land', packed);
+    const drop = () => { if ('close' in ch.source) (ch.source as ImageBitmap).close(); };
+    if (this.paintVer.get(key) !== ver) { drop(); return; }
+    const old = this.chunks.get(key);
+    const sp = new Sprite({ texture: Texture.from(ch.source as never), x: ch.worldX, y: ch.worldY, scale: 1 / GS, cullable: true });
+    sp.on('destroyed', drop);
     this.ground.addChild(sp);
     this.chunks.set(key, sp);
     if (!old) { this.dirty = true; return; }
@@ -248,18 +274,39 @@ export class WorldView {
     this.life.setWinter(sn === 3, this.app.screen.width, this.app.screen.height);
     const n = Math.ceil(this.map.size / CHUNK), order: [number, number][] = [];
     for (let cy = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++) order.push([cx, cy]);
-    void (async () => { for (const [cx, cy] of order) { await nextFrame(); this.paint(cx, cy, true); } })();
+    const packed = packTiles(this.map);
+    for (const [cx, cy] of order) void this.paint(cx, cy, true, packed);
   }
 
-  /** Shades tiles for a map overlay: one colour and strength per tile, or null to clear. */
-  showOverlay(cells: { i: number; color: number; alpha: number }[] | null) {
+  /**
+   * Shades tiles for a map overlay: one colour and strength per tile, or null to clear. Colour is never
+   * the only sign: `mark` adds a pattern (a dot for covered ground, a cross for homes left out, hatching
+   * for poor soil) so the overlay still reads in greyscale or with any colour blindness.
+   */
+  showOverlay(cells: { i: number; color: number; alpha: number; mark?: 'dot' | 'cross' | 'hatch' }[] | null) {
     const g = this.overlay;
-    g.clear();
+    g.clear(); this.overlayTop.clear();
     if (cells) {
       const n = this.map.size, a = TW / 2, b = TH / 2;
       for (const c of cells) {
         const x = c.i % n, y = (c.i / n) | 0, cx = isoX(x, y), cy = isoY(x, y);
         g.poly([cx, cy - b, cx + a, cy, cx, cy + b, cx - a, cy]).fill({ color: c.color, alpha: c.alpha });
+      }
+      // Patterns go on top in one pass each, so the fills stay a single batch.
+      for (const c of cells) {
+        if (!c.mark) continue;
+        const x = c.i % n, y = (c.i / n) | 0, cx = isoX(x, y), cy = isoY(x, y);
+        if (c.mark === 'dot') g.circle(cx, cy, b * 0.16).fill({ color: 0xfffdf7, alpha: 0.75 });
+        else if (c.mark === 'cross') {
+          // A badge floating over the home, so the building can't hide it: the overlay colour with a white cross.
+          const t = this.overlayTop, by = cy - TH * 0.9, r = TH * 0.42, k = r * 0.48;
+          t.circle(cx, by, r).fill({ color: c.color, alpha: 0.95 }).stroke({ width: 3, color: 0x1e1a16, alpha: 0.9 });
+          t.moveTo(cx - k, by - k).lineTo(cx + k, by + k).moveTo(cx + k, by - k).lineTo(cx - k, by + k).stroke({ width: 4, color: 0xfffdf7 });
+        } else {
+          // Two lines across the tile, running with the isometric grain.
+          for (const t of [-0.25, 0.25]) g.moveTo(cx - a * 0.5 + a * t, cy - b * 0.5 - b * t).lineTo(cx + a * 0.5 + a * t, cy + b * 0.5 - b * t);
+          g.stroke({ width: 2, color: 0x1e1a16, alpha: 0.55 });
+        }
       }
     }
     this.dirty = true;
@@ -299,10 +346,10 @@ export class WorldView {
     this.painting = true;
     while (this.repaintQueue.size) {
       await nextFrame();
-      const key = this.repaintQueue.values().next().value!;
-      this.repaintQueue.delete(key);
-      const [cx, cy] = key.split(',').map(Number);
-      this.paint(cx, cy);
+      // Everything queued this frame goes together, sharing one copy of the map.
+      const keys = [...this.repaintQueue]; this.repaintQueue.clear();
+      const packed = packTiles(this.map);
+      await Promise.all(keys.map((key) => { const [cx, cy] = key.split(',').map(Number); return this.paint(cx, cy, false, packed); }));
     }
     this.painting = false;
   }
