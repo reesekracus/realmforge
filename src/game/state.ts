@@ -207,7 +207,7 @@ export function reindex(m: GameMap) {
  */
 export interface UndoStep { tiles: [number, Tile][]; buildings: Building[]; gold: number; label: string; deep?: boolean }
 
-export interface Change { tiles: number[]; label: string; deep?: boolean; found?: Building[] }
+export interface Change { tiles: number[]; label: string; deep?: boolean; found?: Building[]; bridges?: number }
 
 function snapshot(s: GameState, idx: number[], label: string, spent: number): UndoStep {
   const m = mapOf(s);
@@ -249,7 +249,44 @@ export function roadPath(a: { x: number; y: number }, b: { x: number; y: number 
   return out;
 }
 
-/** Lays road on every buildable tile of a path, as one undo step. Bridges are not built by the player yet. */
+/** Gold for each tile of bridge, and the widest water a bridge may span. */
+export const BRIDGE_COST = 25;
+export const BRIDGE_SPAN = 4;
+
+/**
+ * Where a road drag crosses the river, the water tiles that become bridge, and why any can't.
+ * A bridge must go straight across from bank to bank (or from a road or bridge already there),
+ * at most BRIDGE_SPAN tiles of water, and never on the still pools.
+ */
+export function bridgesOn(m: GameMap, path: { x: number; y: number }[]): { ok: Set<number>; why: Map<number, string> } {
+  const ok = new Set<number>(), why = new Map<number, string>();
+  const water = (p: { x: number; y: number }) => tileAt(m, p.x, p.y)?.g === 'water';
+  for (let i = 0; i < path.length; i++) {
+    if (!water(path[i])) continue;
+    let j = i;
+    while (j + 1 < path.length && water(path[j + 1])) j++;
+    const run = path.slice(i, j + 1), idx = run.map((p) => p.y * m.size + p.x);
+    const before = path[i - 1], after = path[j + 1];
+    const straight = (a?: { x: number; y: number }, b?: { x: number; y: number }) => !!a && !!b && (a.x === b.x || a.y === b.y);
+    const axisX = run.length > 1 ? run[0].y === run[1].y : before ? before.y === run[0].y : after ? after.y === run[0].y : true;
+    const line = run.every((p) => (axisX ? p.y === run[0].y : p.x === run[0].x)) && (!before || (axisX ? before.y === run[0].y : before.x === run[0].x)) && (!after || (axisX ? after.y === run[0].y : after.x === run[0].x));
+    // The far bank: the next tile along the line (the drag may stop on the last water tile).
+    const end = (p: { x: number; y: number }, d: number) => axisX ? { x: p.x + d, y: p.y } : { x: p.x, y: p.y + d };
+    const dir = run.length > 1 ? (axisX ? Math.sign(run[1].x - run[0].x) : Math.sign(run[1].y - run[0].y)) : before ? (axisX ? Math.sign(run[0].x - before.x) : Math.sign(run[0].y - before.y)) : 1;
+    const near = before ?? end(run[0], -dir), far = after ?? end(run[run.length - 1], dir);
+    const land = (p: { x: number; y: number }) => { const t = tileAt(m, p.x, p.y); return !!t && t.g !== 'water'; };
+    const reason = run.some((p) => tileAt(m, p.x, p.y)?.pool) ? 'No bridge over the sacred pool'
+      : !line || !straight(near, far) ? 'Bridges go straight across'
+      : run.length > BRIDGE_SPAN ? `Too wide to bridge (${BRIDGE_SPAN} tiles at most)`
+      : !land(near) || !land(far) ? 'A bridge needs a bank at both ends'
+      : '';
+    for (const k of idx) { if (reason) why.set(k, reason); else ok.add(k); }
+    i = j;
+  }
+  return { ok, why };
+}
+
+/** Lays road on every buildable tile of a path, as one undo step. Where it crosses the river, it builds a bridge. */
 export function placeRoad(s: GameState, path: { x: number; y: number }[], undo: UndoStep[]): Change | null {
   const m = mapOf(s), deep = inDeep(s);
   let total = 0;
@@ -276,13 +313,22 @@ export function placeRoad(s: GameState, path: { x: number; y: number }[], undo: 
     s.gold -= total;
     return { tiles: [...touched], label: 'Tunnel', deep: true, found };
   }
-  const ok = path.filter((p) => whyNotRoadIgnoringGold(s, p.x, p.y) === '');
-  for (const p of ok) { const c = costAt(s, 'road', p.x, p.y); if (total + c > s.gold) break; total += c; take.push(p.y * m.size + p.x); }
-  if (!take.length) return null;
-  undo.push(snapshot(s, take, take.length > 1 ? `${take.length} roads` : 'Road', total));
+  const br = bridgesOn(m, path);
+  const ok = path.filter((p) => br.ok.has(p.y * m.size + p.x) || whyNotRoadIgnoringGold(s, p.x, p.y) === '');
+  for (const p of ok) {
+    const i = p.y * m.size + p.x, c = br.ok.has(i) ? BRIDGE_COST : costAt(s, 'road', p.x, p.y);
+    if (total + c > s.gold) break;
+    total += c; take.push(i);
+  }
+  // A bridge is built whole or not at all: drop the spans the gold ran out on.
+  const kept = take.filter((i) => !br.ok.has(i) || bridgeWhole(m, i, take, br.ok));
+  total -= (take.length - kept.length) * BRIDGE_COST;
+  if (!kept.length) return null;
+  const spans = kept.filter((i) => br.ok.has(i)).length;
+  undo.push(snapshot(s, kept, spans ? (spans > 1 ? `Bridge of ${spans}` : 'Bridge') : kept.length > 1 ? `${kept.length} roads` : 'Road', total));
   s.gold -= total;
-  for (const i of take) { if (m.tiles[i].g === 'forest') s.felled = (s.felled ?? 0) + 1; m.tiles[i].g = 'road'; }
-  return { tiles: take, label: 'Road' };
+  for (const i of kept) { if (m.tiles[i].g === 'forest') s.felled = (s.felled ?? 0) + 1; m.tiles[i].g = br.ok.has(i) ? 'bridge' : 'road'; }
+  return { tiles: kept, label: spans ? 'Bridge' : 'Road', ...(spans ? { bridges: spans } : {}) };
 }
 
 /** Raises a wall along a path, as one undo step: a gate where it crosses a road, wall everywhere else it can stand. */
@@ -318,6 +364,17 @@ function whyNotRoadIgnoringGold(s: GameState, x: number, y: number) {
   return why === 'Not enough gold' ? '' : why;
 }
 
+/** Every water tile of the span holding i is in `take`. */
+function bridgeWhole(m: GameMap, i: number, take: number[], ok: Set<number>) {
+  const n = m.size, x = i % n, y = (i / n) | 0, has = new Set(take);
+  for (const [dx, dy] of N4) for (let k = 1; k <= BRIDGE_SPAN; k++) {
+    const j = (y + dy * k) * n + (x + dx * k);
+    if (!ok.has(j)) break;
+    if (!has.has(j)) return false;
+  }
+  return true;
+}
+
 /** Gold back when demolishing: half the cost. */
 export const refund = (type: Tool, deep = false) => Math.floor(def(undefined, type, deep).cost / 2);
 
@@ -333,6 +390,16 @@ export function demolish(s: GameState, x: number, y: number, undo: UndoStep[]): 
     reindex(m);
     s.gold += back;
     return { tiles: [i], label: b.ruin ? 'Ruins' : name, ...(deep ? { deep } : {}) };
+  }
+  if (t.g === 'bridge') {
+    // The whole span comes down together, back to open water.
+    const span: number[] = [i], n = m.size, x0 = i % n, y0 = (i / n) | 0;
+    for (const [dx, dy] of N4) for (let k = 1; ; k++) { const j = (y0 + dy * k) * n + x0 + dx * k, o = tileAt(m, x0 + dx * k, y0 + dy * k); if (!o || o.g !== 'bridge') break; span.push(j); }
+    const back = Math.floor(BRIDGE_COST / 2) * span.length;
+    undo.push(snapshot(s, span, 'Remove bridge', -back));
+    for (const j of span) m.tiles[j].g = 'water';
+    s.gold += back;
+    return { tiles: span, label: 'Bridge' };
   }
   if (t.g === 'road') {
     // A tunnel can be filled in, but not the gallery under the gate.

@@ -48,7 +48,7 @@ export const TRADE_FOOD = 30, TRADE_PRICE = 1;
 
 /** What the human player can build. Other races rename and reshape these later. */
 export const BUILD: Record<BuildingType | 'road', BuildDef> = {
-  road: { name: 'Road', cost: 5, cat: 'roads', desc: 'Joins up by itself', does: 'Connects buildings. Every building needs a road beside it.' },
+  road: { name: 'Road', cost: 5, cat: 'roads', desc: 'Joins up by itself', does: 'Connects buildings. Every building needs a road beside it. Drag it across the river and it becomes a bridge.' },
   cottage: { name: 'Cottage', cost: 40, cat: 'homes', desc: 'Houses one family', homes: 6, does: 'Home for a family of up to 6.' },
   farm: { name: 'Farmstead', cost: 60, cat: 'food', desc: 'A family and its fields', homes: 4, jobs: 4, does: 'Houses 4 and grows food for about 30 a month. Ploughs up to 3 open tiles around it; more fields and richer soil grow more.' },
   market: { name: 'Market stall', cost: 75, cat: 'markets', desc: 'Trade and fees', jobs: 3, does: 'Serves 40 people living within 7 tiles. Earns fees and lifts mood.' },

@@ -15,7 +15,7 @@ import { REACH, coverage, fertility, inReach } from './game/reach';
 import { storyFor } from './game/stories';
 import {
   Change, GameState, MonthReport, SEASONS, Tool, UndoStep, costAt, defOf, demolish, inDeep, mapOf, newGame, placeBuilding, placeRoad, placeWall, countOf,
-  rebuild, rebuildCost, refund, roadPath, season, undoLast, whyNot, year, hasWonder, nextStageCost, raiseWonder, wonderOf,
+  rebuild, rebuildCost, refund, roadPath, BRIDGE_COST, bridgesOn, season, undoLast, whyNot, year, hasWonder, nextStageCost, raiseWonder, wonderOf,
 } from './game/state';
 import { DANGER, LEVELS, RAIDS, Threat, ThreatEvent, ThreatKind, ThreatLevel, defenceAt, reportOf, sideOf, stepThreats } from './game/threats';
 import { RAID } from './render/walkers';
@@ -368,9 +368,12 @@ function renderCards() {
   $('#bcards').innerHTML = items.map((k) => {
     const d = D(k), locked = isLocked(k), poor = !locked && s.gold < d.cost;
     const price = locked ? ico('lock') + d.tier : ico('coin') + d.cost;
-    return `<button class="bcard${locked ? ' locked' : ''}${poor ? ' poor' : ''}" data-b="${k}" aria-pressed="${tool === k}" title="${d.does}"><img src="${art(k)}" alt=""><b>${d.name}</b><span>${price}</span></button>`;
+    const card = `<button class="bcard${locked ? ' locked' : ''}${poor ? ' poor' : ''}" data-b="${k}" aria-pressed="${tool === k && !bridging}" title="${d.does}"><img src="${art(k)}" alt=""><b>${d.name}</b><span>${price}</span></button>`;
+    // Bridges are roads laid over the river, so their card sits beside Road and starts the same drag.
+    return k === 'road' && !deep ? card + `<button class="bcard${s.gold < BRIDGE_COST ? ' poor' : ''}" data-b="bridge" aria-pressed="${tool === 'road' && bridging}" title="Carries a road over the river, straight from bank to bank."><img src="art/${RACE}_b_bridge.webp" alt=""><b>Bridge</b><span>${ico('coin')}${BRIDGE_COST} a tile</span></button>` : card;
   }).join('');
   $$('[data-b]').forEach((b) => (b.onclick = () => {
+    if (b.dataset.b === 'bridge') { const on = !(tool === 'road' && bridging); setTool(on ? 'road' : null, on); return; }
     const k = b.dataset.b as Tool;
     if (isLocked(k)) { const t = TIERS.find(([n]) => n === D(k).tier)!; toast(`${D(k).name} unlocks when ${CITY} reaches ${t[1]} people.`); return; }
     setTool(tool === k ? null : k);
@@ -390,21 +393,24 @@ $('#buildClose').onclick = () => openBuild(false);
 
 /* ---------- placing ---------- */
 let tool: Tool | null = null;
+/** The road tool was picked from the Bridge card: same drag, a bridge's name, picture and hint. */
+let bridging = false;
 let pending: { x: number; y: number } | null = null;
 let drag: { a: { x: number; y: number }; b: { x: number; y: number } } | null = null;
 let tag: { x: number; y: number; text: string; bad: boolean } | null = null;
 
-function setTool(t: Tool | null) {
-  tool = t; pending = null; drag = null;
+function setTool(t: Tool | null, bridge = false) {
+  tool = t; pending = null; drag = null; bridging = t === 'road' && bridge;
   world?.clearMarks(); setTag(null); drawOverlay();
   if (world) world.camera.placing = !!t;
   $('#placebar').hidden = !t;
   if (t) {
     closeInfo();
     if (!isBrowser()) openBuild(false);
-    $<HTMLImageElement>('#pbImg').src = art(t);
-    $('#pbName').textContent = `${D(t).name} · ${D(t).cost} gold`;
-    hint(dragged(t)
+    $<HTMLImageElement>('#pbImg').src = bridging ? `art/${RACE}_b_bridge.webp` : art(t);
+    $('#pbName').textContent = bridging ? `Bridge · ${BRIDGE_COST} gold a tile` : `${D(t).name} · ${D(t).cost} gold`;
+    if (bridging) hint(isBrowser() ? 'Drag across the river, bank to bank. Esc to stop.' : 'Drag across the river, bank to bank.');
+    else hint(dragged(t)
       ? (isBrowser() ? `Drag across the map to ${t === 'road' ? 'lay road' : 'raise the wall'}.` : `Drag your finger across the map to ${t === 'road' ? 'lay road' : 'raise the wall'}.`)
       : (isBrowser() ? 'Click beside a road to build. Esc to stop.' : 'Tap the map where it should go.'));
     $<HTMLButtonElement>('#pbOk').disabled = true;
@@ -442,10 +448,24 @@ function preview(t: BuildingType, x: number, y: number) {
 }
 
 function roadMarks(a: { x: number; y: number }, b: { x: number; y: number }, kind: 'road' | 'wall' = 'road') {
-  let gold = s.gold, n = 0, cost = 0, last = '';
+  let gold = s.gold, n = 0, nb = 0, cost = 0, last = '';
   const marks: PathMark[] = [];
-  for (const p of roadPath(a, b)) {
-    const g = tileAt(mapOf(s), p.x, p.y)?.g;
+  const path = roadPath(a, b), br = kind === 'road' && !inDeep(s) ? bridgesOn(s.map, path) : null;
+  const wet = (p?: { x: number; y: number }) => !!p && tileAt(mapOf(s), p.x, p.y)?.g === 'water';
+  let spanOk = false; // whether the bridge span being walked can be built whole
+  for (let pi = 0; pi < path.length; pi++) {
+    const p = path[pi], g = tileAt(mapOf(s), p.x, p.y)?.g, bi = p.y * s.map.size + p.x;
+    // Across the river a road becomes a bridge: dearer, only straight from bank to bank, and built whole or not at all.
+    if (br && g === 'water') {
+      const bwhy = br.why.get(bi) ?? '';
+      if (!wet(path[pi - 1])) {
+        let len = 1; while (wet(path[pi + len])) len++;
+        spanOk = !bwhy && len * BRIDGE_COST <= gold;
+        if (spanOk) { gold -= len * BRIDGE_COST; n += len; nb += len; cost += len * BRIDGE_COST; } else last = bwhy || 'Not enough gold for the whole bridge';
+      }
+      marks.push({ ...p, ok: spanOk });
+      continue;
+    }
     const k: Tool = kind === 'wall' && g === 'road' ? 'gate' : kind;
     const why = whyNot(s, k, p.x, p.y);
     if (why === 'Already a road' || why === 'Off the map' || (kind === 'wall' && why === 'Already built here')) continue;
@@ -454,14 +474,14 @@ function roadMarks(a: { x: number; y: number }, b: { x: number; y: number }, kin
     if (ok) { gold -= c; n++; cost += c; } else last = why || 'Not enough gold';
     marks.push({ ...p, ok });
   }
-  return { marks, n, cost, last };
+  return { marks, n, nb, cost, last };
 }
 function showRoad() {
   if (!drag || !world) return;
   const kind = tool === 'wall' ? 'wall' : 'road';
   const r = roadMarks(drag.a, drag.b, kind);
   world.showPath(r.marks);
-  setTag(r.marks.length ? { ...drag.b, text: r.n ? `${r.n} ${kind}${r.n > 1 ? 's' : ''} · ${r.cost}` : r.last, bad: !r.n } : null);
+  setTag(r.marks.length ? { ...drag.b, text: r.n ? `${r.nb ? `Bridge of ${r.nb}${r.n > r.nb ? ` + ${r.n - r.nb} road` : ''}` : `${r.n} ${kind}${r.n > 1 ? 's' : ''}`} · ${r.cost}` : r.last, bad: !r.n } : null);
 }
 
 const toolHooks = {
@@ -491,7 +511,7 @@ const toolHooks = {
     }
     const ch = placeRoad(s, path, undo);
     if (!ch) { toast(r.last || 'Nothing to build there'); return; }
-    changed(ch, inDeep(s) ? 'Tunnel dug' : ch.tiles.length > 1 ? `${ch.tiles.length} roads laid` : 'Road laid');
+    changed(ch, inDeep(s) ? 'Tunnel dug' : ch.bridges ? `Bridge built across the river${ch.tiles.length > ch.bridges ? `, with ${ch.tiles.length - ch.bridges} ${ch.tiles.length - ch.bridges > 1 ? 'tiles' : 'tile'} of road` : ''}` : ch.tiles.length > 1 ? `${ch.tiles.length} roads laid` : 'Road laid');
     if (ch.found?.length) foundInDeep(ch.found);
     advanceGuide('road');
   },
@@ -555,7 +575,7 @@ function onTap(sx: number, sy: number, touch: boolean) {
   if (folk) { world.select(folk.x, folk.y); openBuilding(folk.x, folk.y); return; }
   const t = tileAt(mapOf(s), x, y);
   if (t && t.b >= 0 && (!inDeep(s) || t.lit)) { world.select(x, y); openBuilding(x, y); }
-  else if (t && t.g === 'road') { world.select(x, y); openRoad(x, y); }
+  else if (t && (t.g === 'road' || t.g === 'bridge')) { world.select(x, y); openRoad(x, y); }
   else { world.clearMarks(); closeInfo(); }
 }
 
@@ -827,6 +847,10 @@ function renderSheet() {
       title = 'Tunnel';
       body = `<p class="fam" style="margin:0">${D('road').does}</p><p class="hint" style="margin:0">Tunnels cost nothing to keep up.</p>
         <div class="btnrow"><button class="btn sec" id="demoBtn">Fill it in · +${refund('road', true)} gold</button></div>`;
+    } else if (t.g === 'bridge') {
+      title = 'Bridge';
+      body = `<p class="fam" style="margin:0">Carries the road over the river. Townsfolk, carts and the Watch cross it like any road.</p><p class="hint" style="margin:0">Bridges cost ${BRIDGE_COST} gold a tile to build and nothing to keep up. Floods pass under them.</p>
+        <div class="btnrow"><button class="btn sec" id="demoBtn">Take down the bridge · +${Math.floor(BRIDGE_COST / 2)} gold a tile</button></div>`;
     } else if (t.g === 'road') {
       title = 'Road';
       body = `<p class="fam" style="margin:0">${D('road').does}</p><p class="hint" style="margin:0">Every 25 road tiles cost 1 gold a month to keep up.</p>
