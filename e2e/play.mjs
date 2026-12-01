@@ -144,9 +144,9 @@ for (const [name, opts] of [
   // Peaceful calls off raids on their way.
   await page.evaluate(() => window.realmforge.threaten('wolves', 4));
   if (await page.isVisible('#cardS')) await page.click('#cardOk');
-  await page.click('#setBtn'); await page.click('[data-lv=peaceful]');
+  await page.click('#setBtn'); await page.click('[data-pref=level][data-v=peaceful]');
   check(await page.evaluate(() => !window.realmforge.state.threats.list.some((t) => t.stage === 'omen' && t.kind === 'wolves')), `${name}: Peaceful calls off raids on their way`);
-  await page.click('[data-lv=standard]'); await page.click('#infoClose');
+  await page.click('[data-pref=level][data-v=standard]'); await page.click('#infoClose');
   // Townsfolk walk the roads.
   await page.keyboard.press('Space'); await page.waitForTimeout(3000);
   const walking = await page.evaluate(() => window.realmforge.world.walkers.out);

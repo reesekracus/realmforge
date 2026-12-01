@@ -1,5 +1,6 @@
 import { Container, Graphics, Matrix, Rectangle, Sprite, Texture } from 'pixi.js';
 import { BuildingType } from '../game/map';
+import { frameCap, prefs } from '../prefs';
 
 /**
  * The small movements that make the town feel lived in: chimney smoke, the mill wheel,
@@ -51,14 +52,25 @@ export class Life {
   private heavy = false;
 
   constructor(private objects: Container) {
-    this.active = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.active = !prefs.reduceMotion;
     this.lite = (navigator.hardwareConcurrency || 8) <= 4;
     this.tex = { puff: Texture.from(puffCanvas()), dot: Texture.from(dotCanvas()), star: Texture.from(starCanvas()), wheel: Texture.from(wheelCanvas()), flame: Texture.from(flameCanvas()) };
     this.air.eventMode = 'none'; this.sky.eventMode = 'none';
   }
 
-  /** Target time between animation frames: 30 a second, 20 on low-power phones. */
-  get frameMs() { return this.lite ? 50 : 33; }
+  /** Target time between animation frames: 30 a second, 20 on low-power phones, 15 in battery saver. */
+  get frameMs() { return prefs.battery ? 66 : Math.max(this.lite ? 50 : 33, 1000 / frameCap() - 1); }
+
+  /** Reduce motion turns every animation off at once, leaving the painted town still. */
+  setActive(on: boolean, screenW: number, screenH: number) {
+    if (on === this.active) return;
+    this.active = on;
+    for (const p of this.parts) { p.sp.visible = false; this.pool.push(p.sp); }
+    this.parts = [];
+    for (const sp of this.trees) sp.skew.x = 0;
+    const w = this.winter, h = this.heavy;
+    this.winter = !w; this.setWinter(w, screenW, screenH, h);
+  }
 
   setWater(points: [number, number][]) { this.water = points; }
   setTrees(trees: Sprite[]) { this.trees = trees; }
@@ -70,7 +82,7 @@ export class Life {
     for (const f of this.flakes) f.sp.destroy();
     this.flakes = [];
     if (!on || !this.active) return;
-    const n = (this.lite ? 50 : 110) * (heavy ? 2 : 1);
+    const n = (this.lite || prefs.battery ? 50 : 110) * (heavy ? 2 : 1);
     for (let i = 0; i < n; i++) {
       const sp = new Sprite({ texture: this.tex.dot, anchor: 0.5, x: Math.random() * screenW, y: Math.random() * screenH, alpha: 0.55 + Math.random() * 0.4 });
       sp.scale.set(0.18 + Math.random() * 0.3);

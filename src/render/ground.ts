@@ -11,7 +11,18 @@ import { TH, TW, isoX, isoY } from './iso';
  * (Safari ignores canvas filters).
  */
 
-export interface GroundTextures { ground: HTMLImageElement; water: HTMLImageElement; road: HTMLImageElement; field: HTMLImageElement; }
+export interface GroundTextures { ground: CanvasImageSource; water: CanvasImageSource; road: CanvasImageSource; field: CanvasImageSource; }
+
+/** A canvas that works on the page and in a worker: OffscreenCanvas where there is one. */
+export type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
+type Ctx = CanvasRenderingContext2D;
+const mk = (w: number, h: number): AnyCanvas => {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; return c;
+};
+const ctx = (c: AnyCanvas) => c.getContext('2d') as Ctx;
+/** translate(tx, ty) then scale(k), as a plain matrix (DOMMatrix is missing in some workers). */
+const tm = (tx: number, ty: number, k: number) => ({ a: k, b: 0, c: 0, d: k, e: tx, f: ty });
 
 /** How a level is painted: the open land of a race, or the dwarves' Deep under the mountain. */
 export type Paint = 'land' | 'deep';
@@ -21,7 +32,7 @@ export const GS = 1.5;
 export const CHUNK = 16;
 const PAD = TW * 3;
 
-export interface ChunkCanvas { canvas: HTMLCanvasElement; worldX: number; worldY: number; }
+export interface ChunkCanvas { canvas: AnyCanvas; worldX: number; worldY: number; }
 
 /** World-space rectangle covered by a chunk of tiles, padded for blur and building overhang. */
 export function chunkRect(cx: number, cy: number) {
@@ -37,9 +48,8 @@ export function chunkRect(cx: number, cy: number) {
 export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: number, season = 0, paint: Paint = 'land'): ChunkCanvas {
   const r = chunkRect(cx, cy);
   const W = Math.round((r.right - r.left) * GS), H = Math.round((r.bottom - r.top) * GS);
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const g = c.getContext('2d')!;
+  const c = mk(W, H);
+  const g = ctx(c);
   // World px -> canvas px.
   const px = (wx: number) => (wx - r.left) * GS, py = (wy: number) => (wy - r.top) * GS;
 
@@ -51,22 +61,22 @@ export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: nu
     if (wx > r.left - reach && wx < r.right + reach && wy > r.top - reach && wy < r.bottom + reach) near.push([x, y, map.tiles[y * map.size + x]]);
   }
 
-  const pattern = (img: HTMLImageElement, scale: number) => {
+  const pattern = (img: CanvasImageSource, scale: number) => {
     const p = g.createPattern(img, 'repeat')!;
     // Anchor in world space so neighbouring chunks share the same texture phase.
-    p.setTransform(new DOMMatrix().translate(-r.left * GS, -r.top * GS).scale(scale));
+    p.setTransform(tm(-r.left * GS, -r.top * GS, scale));
     return p;
   };
 
-  const tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H;
-  const tg = tmp.getContext('2d')!;
+  const tmp = mk(W, H);
+  const tg = ctx(tmp);
 
   /** Draws `fill` through a soft mask of the tiles matching `test`. */
   const layer = (test: ((t: Tile) => boolean) | 'road' | 'river', fill: string | CanvasPattern, blur: number, grow = 1) => {
     const k = Math.max(1, Math.round(blur / 2)); // downscale factor = blur radius
     const mw = Math.ceil(W / k) + 2, mh = Math.ceil(H / k) + 2;
-    const mc = document.createElement('canvas'); mc.width = mw; mc.height = mh;
-    const q = mc.getContext('2d')!;
+    const mc = mk(mw, mh);
+    const q = ctx(mc);
     // Align mask cells to a world grid so every chunk blurs identically.
     const ox = (((r.left * GS) % k) + k) % k, oy = (((r.top * GS) % k) + k) % k;
     q.scale(1 / k, 1 / k); q.translate(ox, oy);
@@ -168,7 +178,7 @@ export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: nu
 }
 
 /** Saturation and contrast grade done per pixel, since canvas filters are missing in Safari. */
-function grade(g: CanvasRenderingContext2D, W: number, H: number, sat: number, con: number) {
+function grade(g: Ctx, W: number, H: number, sat: number, con: number) {
   const img = g.getImageData(0, 0, W, H), d = img.data;
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] === 0) continue;
@@ -196,12 +206,12 @@ export function riverLine(map: GameMap): [number, number][] {
   return pts.map(([x, y]) => [isoX(x, y), isoY(x, y)]);
 }
 
-let snowTile: HTMLCanvasElement | null = null;
+let snowTile: AnyCanvas | null = null;
 /** A seamless painted snow texture: white with soft blue-grey drifts, slightly see-through at the thin spots. */
-function snowPattern(g: CanvasRenderingContext2D, left: number, top: number) {
+function snowPattern(g: Ctx, left: number, top: number) {
   if (!snowTile) {
-    const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
-    const q = c.getContext('2d')!;
+    const S = 256, c = mk(S, S);
+    const q = ctx(c);
     q.fillStyle = 'rgba(238,242,247,.86)'; q.fillRect(0, 0, S, S);
     let seed = 11;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -217,6 +227,64 @@ function snowPattern(g: CanvasRenderingContext2D, left: number, top: number) {
     snowTile = c;
   }
   const p = g.createPattern(snowTile, 'repeat')!;
-  p.setTransform(new DOMMatrix().translate(-left * GS, -top * GS).scale(0.7 * GS));
+  p.setTransform(tm(-left * GS, -top * GS, 0.7 * GS));
   return p;
+}
+
+/** The parts of a map the ground painter reads, packed small enough to send to a worker cheaply. */
+export interface PackedMap { size: number; g: Uint8Array; f: Uint8Array }
+const GROUNDS: Ground[] = ['grass', 'water', 'road', 'bridge', 'field', 'forest', 'rock'];
+export function packTiles(map: GameMap): PackedMap {
+  const n = map.tiles.length, g = new Uint8Array(n), f = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { const t = map.tiles[i]; g[i] = GROUNDS.indexOf(t.g); f[i] = (t.pool ? 1 : 0) | (t.lit ? 2 : 0) | (t.blight ? 4 : 0); }
+  return { size: map.size, g, f };
+}
+export function unpackTiles(p: PackedMap): GameMap {
+  const tiles: Tile[] = [];
+  for (let i = 0; i < p.g.length; i++) {
+    const t: Tile = { g: GROUNDS[p.g[i]], v: 0, b: -1 };
+    if (p.f[i] & 1) t.pool = 1; if (p.f[i] & 2) t.lit = 1; if (p.f[i] & 4) t.blight = 1;
+    tiles.push(t);
+  }
+  return { size: p.size, tiles, buildings: [] } as unknown as GameMap;
+}
+
+/**
+ * Paints chunks in a worker where the browser can (OffscreenCanvas with a 2D context), and on the
+ * page otherwise. Results come back in the order asked.
+ */
+export class GroundPainter {
+  private w: Worker | null = null;
+  private next = 0;
+  private waiting = new Map<number, (r: { source: CanvasImageSource; worldX: number; worldY: number } | null) => void>();
+  constructor(private tex: GroundTextures) {}
+
+  async start() {
+    try {
+      if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined' || !new OffscreenCanvas(1, 1).getContext('2d')) return;
+      const bm = await Promise.all([this.tex.ground, this.tex.water, this.tex.road, this.tex.field].map((i) => createImageBitmap(i as ImageBitmapSource)));
+      const w = new Worker(new URL('./ground.worker.ts', import.meta.url), { type: 'module' });
+      w.onmessage = (e: MessageEvent<{ id: number; bmp?: ImageBitmap; worldX: number; worldY: number }>) => {
+        const f = this.waiting.get(e.data.id); this.waiting.delete(e.data.id);
+        f?.(e.data.bmp ? { source: e.data.bmp, worldX: e.data.worldX, worldY: e.data.worldY } : null);
+      };
+      w.onerror = () => { this.w = null; for (const f of this.waiting.values()) f(null); this.waiting.clear(); };
+      w.postMessage({ tex: { ground: bm[0], water: bm[1], road: bm[2], field: bm[3] } }, bm);
+      this.w = w;
+    } catch { this.w = null; }
+  }
+
+  /** One chunk. `packed` lets a batch share one copy of the map. */
+  async paint(map: GameMap, cx: number, cy: number, season: number, paint: Paint, packed?: PackedMap) {
+    if (this.w) {
+      const id = ++this.next;
+      const got = await new Promise<{ source: CanvasImageSource; worldX: number; worldY: number } | null>((res) => {
+        this.waiting.set(id, res);
+        this.w!.postMessage({ id, map: packed ?? packTiles(map), cx, cy, season, paint });
+      });
+      if (got) return got;
+    }
+    const ch = paintChunk(map, this.tex, cx, cy, season, paint);
+    return { source: ch.canvas as CanvasImageSource, worldX: ch.worldX, worldY: ch.worldY };
+  }
 }

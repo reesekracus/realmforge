@@ -226,7 +226,7 @@ export function stepThreats(s: GameState): ThreatEvent[] {
   if (L.nature > 0) {
     // Fire: dry summers and the smithy's sparks.
     // Homes near a quarry are built in stone and never catch.
-    const thatch = homes.filter((b) => !stone(m, b));
+    const qs = quarries(m), thatch = homes.filter((b) => !stone(m, b, qs));
     if (M >= 8 && thatch.length >= 8 && !busy('fire') && rested('fire', 8) && !riteOn(s, 'fire')) {
       const smithies = live(m).filter((b) => b.type === 'smithy');
       // Wells: buckets close at hand stop most sparks from catching.
@@ -435,7 +435,8 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
 }
 
 /** A home within reach of a quarry is built in stone. */
-export const stone = (m: GameMap, b: { x: number; y: number }) => live(m).some((q) => q.type === 'quarry' && inReach('quarry', q.x, q.y, b.x, b.y));
+const quarries = (m: GameMap) => live(m).filter((q) => q.type === 'quarry');
+export const stone = (m: GameMap, b: { x: number; y: number }, qs = quarries(m)) => qs.some((q) => inReach('quarry', q.x, q.y, b.x, b.y));
 const granary = (m: GameMap) => live(m).some((b) => b.type === 'granary');
 
 /** The damage lands as the month ends. */
