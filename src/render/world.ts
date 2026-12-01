@@ -82,6 +82,8 @@ export class WorldView {
   private flood = new Graphics();
   private threats: Threat[] = [];
   private fireKey = '';
+  /** With reduce motion, the month progress the raid was last drawn at. */
+  private stillAt = -1;
   /** Game speed (0 when paused) and how far through the month we are: walkers and raids follow it. */
   clock: () => { pace: number; progress: number } = () => ({ pace: 1, progress: 0 });
   private shadow!: Texture;
@@ -135,7 +137,11 @@ export class WorldView {
         const z = this.camera.s.z, sc = this.app.screen, sec = (now - lastLife) / 1000, c = this.clock();
         this.threatFx(c.progress);
         if (this.life.active) this.life.update(sec, new Rectangle(this.camera.s.x / z, this.camera.s.y / z, sc.width / z, sc.height / z), sc.width, sc.height);
-        if (this.walkers) this.walkers.update(Math.min(sec, 0.1), this.life.active ? c.pace : 0, c.progress, now);
+        // Reduce motion: townsfolk stand still and a raid moves in a few steps, not a smooth animation.
+        if (this.walkers && (this.life.active || Math.abs(c.progress - this.stillAt) >= 0.25)) {
+          if (!this.life.active) this.stillAt = Math.floor(c.progress * 4) / 4;
+          this.walkers.update(this.life.active ? Math.min(sec, 0.1) : 0, this.life.active ? c.pace : 0, this.life.active ? c.progress : this.stillAt, this.life.active ? now : 0);
+        }
         lastLife = now; if (this.life.active || this.threats.length) this.dirty = true;
       }
       if (this.dirty && now - lastDraw >= 1000 / frameCap() - 4) { lastDraw = now; this.apply(); this.app.render(); this.dirty = false; this.onFrame?.(); }

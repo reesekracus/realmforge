@@ -256,6 +256,7 @@ export function unpackTiles(p: PackedMap): GameMap {
 export class GroundPainter {
   private w: Worker | null = null;
   private next = 0;
+  private chain: Promise<unknown> = Promise.resolve();
   private waiting = new Map<number, (r: { source: CanvasImageSource; worldX: number; worldY: number } | null) => void>();
   constructor(private tex: GroundTextures) {}
 
@@ -284,7 +285,10 @@ export class GroundPainter {
       });
       if (got) return got;
     }
-    const ch = paintChunk(map, this.tex, cx, cy, season, paint);
+    // On the page, chunks paint one per frame in the order asked, so loading and input stay responsive.
+    const run = this.chain.then(() => new Promise<void>((r) => requestAnimationFrame(() => r()))).then(() => paintChunk(map, this.tex, cx, cy, season, paint));
+    this.chain = run.then(() => undefined, () => undefined);
+    const ch = await run;
     return { source: ch.canvas as CanvasImageSource, worldX: ch.worldX, worldY: ch.worldY };
   }
 }
