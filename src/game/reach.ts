@@ -7,7 +7,7 @@ import { valueNoise } from './rng';
  */
 
 /** How far, in tiles, each kind of building serves the homes around it. */
-export const REACH: Partial<Record<BuildingType, number>> = { market: 7, watch: 9, chapel: 11, shrine: 7, well: 5, green: 6, healer: 9, inn: 9, school: 9, timber: 8, quarry: 8, orchard: 5, bakery: 7, hunt: 4, barracks: 7 };
+export const REACH: Partial<Record<BuildingType, number>> = { market: 7, watch: 9, chapel: 11, shrine: 7, well: 5, green: 6, healer: 9, inn: 9, school: 9, timber: 8, quarry: 8, orchard: 5, bakery: 7, hunt: 4, barracks: 7, guildhall: 10, tourney: 10, pikes: 5, wardens: 12, shadowforge: 8, leygrove: 7, kennels: 5 };
 
 /** 1 for every tile within reach of at least one building of these types. */
 export function coverage(m: GameMap, ...types: BuildingType[]): Uint8Array {
@@ -69,7 +69,9 @@ export function farmFields(m: GameMap, x: number, y: number): number[] {
 
 /** A farm's yield factor: more fields and richer soil grow more. About 0.4 to 1.3. */
 export function farmYield(m: GameMap, x: number, y: number) {
-  const f = fertility(m), fields = farmFields(m, x, y);
+  const f = fertility(m), fields = farmFields(m, x, y).filter((i) => !m.tiles[i].blight);
+  // Blighted fields grow nothing.
+  if (m.tiles[y * m.size + x]?.blight && !fields.length) return 0;
   const soil = fields.length ? fields.reduce((n, i) => n + f[i], 0) / fields.length : f[y * m.size + x];
   return (0.55 + 0.15 * fields.length) * soil;
 }

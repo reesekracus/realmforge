@@ -1,8 +1,9 @@
-import { BUILD, CLEAR_COST, def, tierOf, tierRank } from './catalog';
-import { Building, BuildingType, GameMap, Tile, generateDeep, generateMap, reveal, tileAt } from './map';
+import type { RiteKind } from './rites';
+import { BUILD, CLEAR_COST, WONDER_COST, builds, def, tierOf, tierRank } from './catalog';
+import { Building, BuildingType, GameMap, Tile, blightTiles, generateDeep, generateMap, reveal, tileAt } from './map';
 import { ThreatState, newThreats } from './threats';
 import { Race, RULES } from './races';
-import { INFO, NOT_BUILT } from './peoples';
+import { INFO } from './peoples';
 import { fertility, inReach } from './reach';
 
 export type Tool = BuildingType | 'road';
@@ -55,21 +56,31 @@ export interface GameState {
   /** A feast on the green lifts mood until this month; the month the last one was held. */
   feast?: number;
   feasted?: number;
+  /** Aether drawn by shrines and ley groves, spent on rites. */
+  aether?: number;
+  /** The rite that holds now, until a month. */
+  rite?: { kind: RiteKind; until: number } | null;
+  /** Orcs: the warband that marched out in spring, home again the month after. */
+  warband?: { n: number; back: number } | null;
+  /** Dwarves: the lost clans have come home to the Throne Hall. */
+  clans?: boolean;
 }
 
 export interface News { m: number; text: string; x?: number; y?: number; kind?: '' | 'danger' | 'omen' }
 
 export interface MonthReport {
   homes: number; workers: number; jobs: number; staffing: number;
-  food: { grown: number; eaten: number; fed: number; farms: number; soil: number; millBonus: number; toolBonus: number; season: number; mushrooms?: number; bought?: number; hunted?: number; fished?: number; fruit?: number; bakeBonus?: number; wildYear?: number };
-  gold: { tithe: number; fees: number; upkeep: number; wages?: number; roads: number; firewood: number; net: number; mines?: number; trade?: number; travellers?: number; upgrades?: number; caravans?: number };
+  food: { grown: number; eaten: number; fed: number; farms: number; soil: number; millBonus: number; toolBonus: number; season: number; mushrooms?: number; bought?: number; hunted?: number; fished?: number; fruit?: number; bakeBonus?: number; wildYear?: number; wargs?: number };
+  gold: { tithe: number; fees: number; upkeep: number; wages?: number; roads: number; firewood: number; net: number; mines?: number; trade?: number; travellers?: number; upgrades?: number; caravans?: number; tolls?: number; boats?: number; shadow?: number };
   /** Homes at levels 1, 2 and 3, and how many grew or slipped back this month. */
   levels?: [number, number, number]; grew?: number; slipped?: number;
-  people: { births: number; settlers: number; deaths: number; leaving: number; grownUp: number; kids: number; adults: number; elders: number; families: number; cold?: number; captives?: number; taken?: number; escaped?: number; revolt?: [number, number] | null };
+  people: { births: number; settlers: number; deaths: number; leaving: number; grownUp: number; kids: number; adults: number; elders: number; families: number; cold?: number; captives?: number; taken?: number; escaped?: number; revolt?: [number, number] | null; warband?: { n: number; loot: number; taken: number; lost: number }; clans?: number };
   /** Share of homes within reach of a market, the Watch, and a chapel or shrine. */
   reach: { trade: number; safety: number; faith: number };
   mood: [string, number][];
   demand: { homes: number; markets: number; workshops: number };
+  /** Aether gathered this month, and indexes of map tiles changed by blight or regrowth. */
+  aether?: number; tiles?: number[];
 }
 
 export function newGame(seed = 7, race: Race = 'humans'): GameState {
@@ -104,7 +115,10 @@ export function costAt(s: GameState, tool: Tool, x: number, y: number) {
   if (tool === 'wall' || tool === 'gate') return m.buildings.some((b) => b.type === 'quarry' && !b.ruin) ? Math.ceil(base * 0.75) : base;
   // A timber yard close by cuts the cost of anything built near it.
   const timber = tool !== 'road' && !inDeep(s) && m.buildings.some((b) => b.type === 'timber' && !b.ruin && inReach('timber', b.x, b.y, x, y));
-  return Math.round(base * (timber ? 0.85 : 1)) + (t.g === 'forest' ? CLEAR_COST : 0);
+  // The elves' windfall yard: fallen wood, a tenth off.
+  const windfall = tool !== 'road' && !timber && !inDeep(s) && m.buildings.some((b) => b.type === 'windfall' && !b.ruin && inReach('timber', b.x, b.y, x, y));
+  // A tree-loft is built into the tree: nothing to clear.
+  return Math.round(base * (timber ? 0.85 : windfall ? 0.9 : 1)) + (t.g === 'forest' && tool !== 'treeloft' ? CLEAR_COST : 0);
 }
 
 /** The seam a new mine shaft at x,y would work: one beside it that no other shaft works yet. */
@@ -126,7 +140,8 @@ export function whyNot(s: GameState, tool: Tool, x: number, y: number): string {
   const d = defOf(s, tool);
   if (inDeep(s)) return whyNotDeep(s, m, tool, x, y);
   if (d.deep) return 'Only in the Deep';
-  if (tool !== 'road' && NOT_BUILT[s.race ?? 'humans'].includes(tool)) return `${INFO[s.race ?? 'humans'].tag} never build one`;
+  if (!builds(s.race ?? 'humans', tool)) return `${INFO[s.race ?? 'humans'].tag} never build one`;
+  if (d.wonder && hasWonder(s)) return 'Only one Wonder in a city';
   if (d.tier && tierRank(tierOf(s.people)) < tierRank(d.tier)) return `Unlocks at ${d.tier}`;
   if (t.g === 'water') return 'On water';
   if (t.b >= 0) return 'Already built here';
@@ -146,6 +161,16 @@ export function whyNot(s: GameState, tool: Tool, x: number, y: number): string {
     if (!nb.some(isRoad)) return 'Needs a road next to it';
     if (d.bank && !nb.some((n) => n?.g === 'water')) return 'Needs a riverbank';
     if (tool === 'quarry' && fertility(m)[y * m.size + x] >= 0.9) return 'Needs poor, stony ground';
+    const around = (r: number, test: (t: Tile, b: Building | null) => boolean) => {
+      let k = 0;
+      for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) { const o = tileAt(m, xx, yy); if (o && (xx !== x || yy !== y) && test(o, o.b >= 0 ? m.buildings[o.b] : null)) k++; }
+      return k;
+    };
+    if (tool === 'treeloft' && t.g !== 'forest') return 'Must stand in the forest';
+    if (tool === 'windfall' && t.g === 'forest') return 'Build it in a clearing: it fells no trees';
+    if (tool === 'tollbridge' && !around(1, (o) => o.g === 'bridge')) return 'Must stand beside a bridge';
+    if (tool === 'leygrove' && around(3, (o) => o.g === 'forest') < 8) return 'Needs 8 forest tiles within 3';
+    if (tool === 'runeforge' && !around(2, (_o, b) => !!b && b.type === 'smithy' && !b.ruin)) return `Must stand within 2 tiles of a ${def(s.race, 'smithy').name.toLowerCase()}`;
   }
   if (s.gold < costAt(s, tool, x, y)) return 'Not enough gold';
   return '';
@@ -154,6 +179,9 @@ export function whyNot(s: GameState, tool: Tool, x: number, y: number): string {
 function whyNotDeep(s: GameState, m: GameMap, tool: Tool, x: number, y: number): string {
   const t = tileAt(m, x, y)!, d = defOf(s, tool);
   if (tool !== 'road' && !d.deep) return 'Only on the surface';
+  if (tool !== 'road' && !builds(s.race ?? 'humans', tool)) return `${INFO[s.race ?? 'humans'].tag} never build one`;
+  if (d.tier && tierRank(tierOf(s.people)) < tierRank(d.tier)) return `Unlocks at ${d.tier}`;
+  if (d.wonder && hasWonder(s)) return 'Only one Wonder in a city';
   if (t.seal) return 'Bedrock: the way on is through the Sealed Door';
   if (!t.lit) return 'Unexplored rock: dig towards it';
   if (t.b >= 0) return m.buildings[t.b].type === 'sdoor' ? 'The Sealed Door' : BUILD[m.buildings[t.b].type].found ? 'A seam: build a shaft beside it' : 'Already built here';
@@ -198,15 +226,18 @@ export function placeBuilding(s: GameState, type: BuildingType, x: number, y: nu
       if (n && n.g === 'grass' && n.b < 0 && fields.length < 3 && !N4.some(([ex, ey]) => isRoad(tileAt(m, x + dx + ex, y + dy + ey)))) fields.push((y + dy) * m.size + x + dx);
     }
   }
+  // A shadow-forge poisons the land around it (4 tiles) the day it is lit.
+  const blight = type === 'shadowforge' ? blightTiles(m, x, y, 4).filter((j) => j !== i) : [];
   const cost = costAt(s, type, x, y);
   const name = defOf(s, type).name;
-  undo.push(snapshot(s, [i, ...fields], name, cost));
+  undo.push(snapshot(s, [i, ...fields, ...blight], name, cost));
   s.gold -= cost;
-  if (t.g === 'forest') { t.g = 'grass'; s.felled = (s.felled ?? 0) + 1; }
+  if (t.g === 'forest' && type !== 'treeloft') { t.g = 'grass'; s.felled = (s.felled ?? 0) + 1; }
   t.b = m.buildings.length;
-  m.buildings.push({ type, x, y, at: s.month });
+  m.buildings.push({ type, x, y, at: s.month, ...(type === 'wonder' ? { stage: 1 as const } : {}) });
   for (const f of fields) m.tiles[f].g = 'field';
-  return { tiles: [i, ...fields], label: name, ...(inDeep(s) ? { deep: true } : {}) };
+  for (const j of blight) { const o = m.tiles[j]; o.blight = 1; if (o.g === 'forest') o.g = 'grass'; }
+  return { tiles: [i, ...fields, ...blight], label: name, ...(inDeep(s) ? { deep: true } : {}) };
 }
 
 /** Tiles on an L-shaped path from a to b: along x first, then y. */
@@ -275,7 +306,7 @@ export function placeWall(s: GameState, path: { x: number; y: number }[], undo: 
   s.gold -= total;
   for (const { i, type } of take) {
     const t = m.tiles[i];
-    if (t.g === 'forest') { t.g = 'grass'; s.felled = (s.felled ?? 0) + 1; }
+    if (t.g === 'forest' && type !== 'treeloft') { t.g = 'grass'; s.felled = (s.felled ?? 0) + 1; }
     t.b = m.buildings.length;
     m.buildings.push({ type, x: i % m.size, y: (i / m.size) | 0, at: s.month });
   }
@@ -346,3 +377,29 @@ export function undoLast(s: GameState, undo: UndoStep[]): Change | null {
 }
 
 export const countOf = (s: GameState, type: BuildingType) => [...s.map.buildings, ...(s.deep?.buildings ?? [])].reduce((n, b) => n + (b.type === type && !b.ruin ? 1 : 0), 0);
+
+/** The city's Wonder, on the surface or in the Deep, if one has been begun. */
+export function wonderOf(s: GameState): Building | null {
+  return [...s.map.buildings, ...(s.deep?.buildings ?? [])].find((b) => b.type === 'wonder') ?? null;
+}
+export const hasWonder = (s: GameState) => !!wonderOf(s);
+
+/** Gold for the Wonder's next stage, or null when it is finished (or not begun). */
+export function nextStageCost(s: GameState): number | null {
+  const w = wonderOf(s);
+  if (!w || w.ruin || (w.stage ?? 1) >= 3) return null;
+  return WONDER_COST[(w.stage ?? 1) as 1 | 2];
+}
+
+/** Raises the Wonder one stage. Returns why not, or '' when it is done. Not undoable: a Wonder's stone is set. */
+export function raiseWonder(s: GameState): string {
+  const w = wonderOf(s), cost = nextStageCost(s);
+  if (!w || cost === null) return w ? 'It is finished' : 'No Wonder begun';
+  if (s.gold < cost) return `Needs ${cost.toLocaleString('en')} gold`;
+  s.gold -= cost;
+  w.stage = ((w.stage ?? 1) + 1) as 2 | 3;
+  return '';
+}
+
+/** How far the Wonder has risen: 0 if none, 3 when finished. Ruined, it does nothing. */
+export const wonderStage = (s: GameState) => { const w = wonderOf(s); return w && !w.ruin ? w.stage ?? 1 : 0; };

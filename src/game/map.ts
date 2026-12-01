@@ -15,6 +15,8 @@ export interface Tile {
   lit?: 1;
   /** The Deep: the vault behind the Sealed Door, which no pick can cut until the door is opened. */
   seal?: 1;
+  /** Orc lands only: poisoned by a shadow-forge. Blighted fields grow nothing and trees die. */
+  blight?: 1;
 }
 
 export type BuildingType =
@@ -24,6 +26,12 @@ export type BuildingType =
   | 'well' | 'green' | 'healer' | 'inn' | 'school' | 'granary'
   /** Food, crafts and defense: forest and water food, orchards, bakeries, timber and stone, caravans, walls and the garrison. */
   | 'hunt' | 'fishery' | 'orchard' | 'bakery' | 'timber' | 'quarry' | 'post' | 'barracks' | 'wall' | 'gate'
+  /** Each race's own buildings, and its Wonder. */
+  | 'tollbridge' | 'harbour' | 'guildhall' | 'tourney'
+  | 'treeloft' | 'windfall' | 'wardens' | 'leygrove' | 'quay'
+  | 'grudge' | 'runeforge' | 'vault'
+  | 'pikes' | 'kennels' | 'warcamp' | 'shadowforge'
+  | 'wonder'
   /** The dwarves' Deep: what they build, and what they find. */
   | 'mshaft' | 'mhall' | 'ore' | 'gems' | 'sdoor';
 
@@ -40,6 +48,8 @@ export interface Building {
   lvl?: 2 | 3;
   /** The month it was built (orchards bear from their third year). */
   at?: number;
+  /** A Wonder only: how far it has risen, 1 to 3 (3 is finished). */
+  stage?: 1 | 2 | 3;
 }
 
 export interface GameMap {
@@ -260,4 +270,15 @@ export function openDoor(m: GameMap, month: number): number[] {
 function reindexMap(m: GameMap) {
   for (const t of m.tiles) t.b = -1;
   m.buildings.forEach((b, i) => { const t = tileAt(m, b.x, b.y); if (t) t.b = i; });
+}
+
+/** Land within r of x,y that a shadow-forge would blight: not yet blighted, not water. */
+export function blightTiles(m: GameMap, x: number, y: number, r: number) {
+  const out: number[] = [];
+  for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) {
+    const t = tileAt(m, xx, yy);
+    if (!t || t.blight || t.g === 'water' || t.g === 'bridge' || (xx - x) ** 2 + (yy - y) ** 2 > r * r + 0.5) continue;
+    out.push(yy * m.size + xx);
+  }
+  return out;
 }

@@ -1,7 +1,8 @@
 import { tierOf } from '../src/game/catalog';
-import { holdFeast, welcome } from '../src/game/sim';
+import { fearBand, holdFeast, welcome } from '../src/game/sim';
+import { holdRite } from '../src/game/rites';
 import { BuildingType } from '../src/game/map';
-import { GameState, demolish, placeBuilding, placeRoad, rebuild, rebuildCost, UndoStep, whyNot } from '../src/game/state';
+import { GameState, demolish, hasWonder, nextStageCost, placeBuilding, placeRoad, raiseWonder, rebuild, rebuildCost, UndoStep, whyNot } from '../src/game/state';
 
 /** A simple player who follows the demand meter and the advisers, nothing scripted. */
 export function play(s: GameState, undo: UndoStep[]) {
@@ -69,7 +70,7 @@ export function play(s: GameState, undo: UndoStep[]) {
   const short = grows + (r.food.mushrooms ?? 0) + (r.food.bought ?? 0) < winterNeed || (s.month > 36 && s.month % 12 < 9 && s.stores < r.food.eaten * 2);
   for (let k = 0; short && k < 3; k++) if (!(s.deep && deep('mhall'))) build(k === 1 && s.race !== 'orcs' ? 'hunt' : k === 2 && tierOf(s.people) !== 'Hamlet' ? 'fishery' : 'farm') || build('farm');
   if (s.deep && s.gold < 600 && s.month % 6 === 0) deep('mshaft');
-  if (r.demand.homes > 35) { build('cottage'); build('cottage'); }
+  if (r.demand.homes > 35) { if (!(s.race === 'elves' && build('treeloft'))) build('cottage'); build('cottage'); }
   if (r.demand.markets > 50) build('market');
   if (tierOf(s.people) !== 'Hamlet' && (r.reach.safety < 0.8 || s.people > s.map.buildings.filter((b) => b.type === 'watch').length * 150)) build('watch');
   if (r.demand.workshops > 50) build(s.map.buildings.some((b) => b.type === 'smithy') && s.gold > 300 ? 'mill' : 'smithy');
@@ -98,11 +99,37 @@ export function play(s: GameState, undo: UndoStep[]) {
   want('school', 600, 'Town', 260);
   want('chapel', 500, 'Town', 250);
   // Food, crafts and trade as the town grows.
+  if (s.race === 'elves' && has('windfall') < Math.ceil(s.people / 500) && s.gold > 150) build('windfall');
   if (s.race !== 'elves' && has('timber') < Math.ceil(s.people / 500) && s.gold > 150) build('timber');
   want('orchard', 300, 'Village', 200);
   want('quarry', 800, 'Town', 300);
   want('post', 400, 'Town', 400);
   if (s.race !== 'orcs') want('barracks', 1500, 'City', 600);
+  // Each race's own buildings.
+  if (s.race === 'humans') { want('tollbridge', 2000, 'Village', 250); want('guildhall', 1000, 'Town', 500); want('tourney', 1500, 'Town', 450); want('harbour', 2000, 'Town', 500); }
+  if (s.race === 'elves') { want('wardens', 2000, 'Village', 250); want('leygrove', 1000, 'Town', 350); want('quay', 3000, 'Town', 500); }
+  if (s.race === 'dwarves') {
+    want('grudge', 2000, 'Village', 250);
+    if (past('Town') && !has('runeforge') && s.gold > 500) for (const f of s.map.buildings.filter((b) => b.type === 'smithy' && !b.ruin)) {
+      let done = false;
+      for (let dy = -2; dy <= 2 && !done; dy++) for (let dx = -2; dx <= 2 && !done; dx++) if (!whyNot(s, 'runeforge', f.x + dx, f.y + dy)) done = !!placeBuilding(s, 'runeforge', f.x + dx, f.y + dy, undo);
+      if (done) break;
+    }
+    if (past('Town') && !s.deep?.buildings.some((b) => b.type === 'vault') && s.gold > 600) deep('vault');
+  }
+  if (s.race === 'orcs') {
+    const [low] = fearBand(s);
+    if (s.mood < low + 8 && s.gold > 40 && has('pikes') < Math.ceil(s.people / 200)) build('pikes');
+    want('kennels', 300, 'Hamlet', 120); want('warcamp', 1500, 'Town', 500);
+    if (past('City') && !has('shadowforge') && s.gold > 800) build('shadowforge');
+  }
+  // The Wonder: begun once a City has two years of costs in hand, then raised stage by stage.
+  if (past('City') && !hasWonder(s) && s.gold > 2000 + costs * 12) { if (!(s.race === 'dwarves' ? deep('wonder') : build('wonder'))) void 0; }
+  const nextW = nextStageCost(s);
+  if (nextW !== null && s.gold > nextW + costs * 12) raiseWonder(s);
+  // Rites, a season at a time: bless the harvest in spring, ward the roofs in summer, soften the winter in autumn.
+  const mo = s.month % 12;
+  if (mo === 0) holdRite(s, 'harvest'); else if (mo === 3) holdRite(s, 'fire'); else if (mo === 7) holdRite(s, 'winter');
   for (const ml of s.map.buildings.filter((b) => b.type === 'mill' && !b.ruin)) {
     if (s.gold < 160 || s.map.buildings.some((o) => o.type === 'bakery' && Math.max(Math.abs(o.x - ml.x), Math.abs(o.y - ml.y)) <= 2)) continue;
     let done = false;

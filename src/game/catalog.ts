@@ -1,5 +1,5 @@
 import { BuildingType } from './map';
-import { NAMES } from './peoples';
+import { NAMES, NOT_BUILT } from './peoples';
 import type { Race } from './races';
 
 export type Category = 'village' | 'roads' | 'homes' | 'food' | 'markets' | 'workshops' | 'defense' | 'aether' | 'deep';
@@ -30,7 +30,14 @@ export interface BuildDef {
   auto?: boolean;
   /** Laid by dragging, like roads, with no road needed beside it. */
   drawn?: boolean;
+  /** Only this race builds it. */
+  only?: Race;
+  /** A Wonder: one per city, raised in three stages. */
+  wonder?: boolean;
 }
+
+/** Gold for each stage of a Wonder: the first is paid on placing it. */
+export const WONDER_COST = [2000, 5000, 12000] as const;
 
 /** Gold a month from a fully worked mine shaft on each kind of seam. */
 export const MINE = { ore: 22, gems: 45 } as const;
@@ -67,6 +74,23 @@ export const BUILD: Record<BuildingType | 'road', BuildDef> = {
   barracks: { name: 'Barracks', cost: 300, cat: 'defense', desc: 'A standing garrison', tier: 'City', jobs: 6, upkeep: 12, does: 'A garrison of 12 meets every raid, anywhere in the town.' },
   wall: { name: 'Walls and gate', cost: 3, cat: 'defense', desc: 'Drag to raise a wall', tier: 'Town', drawn: true, does: 'Drag to raise a wall, like a road; where it crosses a road it becomes a gate. Raiders must break through, so defenders count half again as many behind it. Every 20 tiles cost 1 gold a month.' },
   gate: { name: 'Gate', cost: 3, cat: 'defense', desc: 'A gate in the wall', auto: true, does: 'A gate where the wall crosses a road. Townsfolk pass; raiders must break it.' },
+  tollbridge: { name: 'Toll bridge', cost: 120, cat: 'markets', desc: 'Tolls from every crossing', tier: 'Village', jobs: 1, upkeep: 1, only: 'humans', does: 'Stands beside a bridge. Tolls pay 1 gold a month for every 25 people, for up to three toll bridges.' },
+  harbour: { name: 'River harbour', cost: 260, cat: 'markets', desc: 'Boats from down the river', tier: 'Town', jobs: 3, upkeep: 3, bank: true, only: 'humans', does: 'Boats bring 4 gold a month for each market, up to 10 markets for each harbour, and bands of newcomers ask to settle more often. Must stand on the riverbank.' },
+  guildhall: { name: 'Guildhall', cost: 320, cat: 'workshops', desc: 'Masters and their guilds', tier: 'Town', jobs: 3, upkeep: 4, only: 'humans', does: 'Smithies and mills within 10 tiles help the farms 15% more, and top-level homes within 10 tiles pay 10% more tithe.' },
+  tourney: { name: 'Tourney field', cost: 240, cat: 'village', desc: 'Jousts, banners and crowds', tier: 'Town', jobs: 2, upkeep: 3, only: 'humans', does: 'Lifts the mood of homes within 10 tiles, and the Watch fights 25% harder. Each summer’s tourney draws settlers to a happy town.' },
+  treeloft: { name: 'Tree-loft', cost: 50, cat: 'homes', desc: 'A home in a living tree', homes: 5, only: 'elves', does: 'A home built into a standing tree, so no tree is felled. Houses 5. Must stand in the forest, beside a road.' },
+  windfall: { name: 'Windfall yard', cost: 60, cat: 'workshops', desc: 'Fallen wood, never felled', jobs: 2, upkeep: 1, only: 'elves', does: 'Anything built within 8 tiles costs 10% less. It takes only fallen wood, and each season the forest grows back over one open tile nearby. Must stand in a clearing.' },
+  wardens: { name: 'Pathwarden lodge', cost: 110, cat: 'defense', desc: 'Wardens who range the woods', tier: 'Village', jobs: 3, upkeep: 3, only: 'elves', does: 'Wardens range the woods: every omen comes a month earlier, and 8 wardens join the fight against loggers and wolves within 12 tiles.' },
+  leygrove: { name: 'Ley grove', cost: 160, cat: 'aether', desc: 'Old stones on a ley line', tier: 'Town', jobs: 2, upkeep: 2, only: 'elves', does: 'Draws twice a moonwell’s aether, and calms homes within 7 tiles. Needs 8 forest tiles within 3.' },
+  quay: { name: 'Westward Quay', cost: 300, cat: 'village', desc: 'White ships for the West', tier: 'Town', jobs: 2, upkeep: 3, bank: true, only: 'elves', does: 'Half as many elves sail West, and those who sail leave aether behind as a parting gift. Must stand by the water.' },
+  grudge: { name: 'Grudge hall', cost: 120, cat: 'village', desc: 'Every wrong, carved in stone', tier: 'Village', jobs: 2, upkeep: 2, only: 'dwarves', does: 'Grudges fade twice as fast, and every raid beaten off lifts the hold’s mood for a year: a grudge settled.' },
+  runeforge: { name: 'Rune-forge', cost: 280, cat: 'workshops', desc: 'Runes struck into steel', tier: 'Town', jobs: 3, upkeep: 4, only: 'dwarves', does: 'The Hold-guard, bastions and the garrison fight 25% harder, and forge tools help the farms 20%, not 10%. Must stand within 2 tiles of a Great forge.' },
+  vault: { name: 'Hoard vault', cost: 250, cat: 'deep', deep: true, desc: 'The hold’s gold, under rune and stone', tier: 'Town', jobs: 2, upkeep: 2, only: 'dwarves', does: 'Raiders can never carry off the gold, and the hoard cheers the hold more: up to 12 mood from the treasury, not 8.' },
+  pikes: { name: 'Skull pikes', cost: 15, cat: 'defense', desc: 'Cheap and grim', only: 'orcs', does: 'Raises Fear in huts within 5 tiles. The quick fix when the horde starts to brawl.' },
+  kennels: { name: 'Warg kennels', cost: 60, cat: 'food', desc: 'Wargs hunt the wastes', jobs: 2, upkeep: 1, only: 'orcs', does: 'Wargs hunt the wastes for 20 food a month in every season, with no forest needed, and 4 wargs fight in every raid.' },
+  warcamp: { name: 'War camp', cost: 260, cat: 'defense', desc: 'Warbands and a garrison', tier: 'Town', jobs: 6, upkeep: 10, only: 'orcs', does: 'A garrison of 12 meets every raid. Each spring a warband marches out and comes back with loot and captives, and sometimes it loses a few.' },
+  shadowforge: { name: 'Shadow-forge', cost: 300, cat: 'workshops', desc: 'Dark iron, poisoned land', tier: 'Town', jobs: 4, only: 'orcs', does: 'Makes 40 gold a month and doubles the help of war forges within 8 tiles. But it blights the land within 4 tiles, and the blight creeps a tile a year: blighted fields grow nothing and trees wither.' },
+  wonder: { name: 'The Great Cathedral', cost: WONDER_COST[0], cat: 'village', desc: 'A Wonder, raised in three stages', tier: 'City', jobs: 8, upkeep: 10, wonder: true, does: 'Each stage lifts the mood of the whole city. Finished, its bells give a month more warning of every threat, and people live longer: a tenth fewer deaths.' },
   shrine: { name: 'Shrine-stone', cost: 180, cat: 'aether', desc: 'Draws aether from the ley', tier: 'Town', upkeep: 3, does: 'Draws aether from the ley and calms homes within 7 tiles.' },
   mshaft: { name: 'Mine shaft', cost: 110, cat: 'deep', deep: true, desc: 'Mines a seam beside it', jobs: 4, upkeep: 2, does: `Mines the gold or gem seam beside it: ${MINE.ore} gold a month from gold, ${MINE.gems} from gems, when fully worked.` },
   mhall: { name: 'Mushroom hall', cost: 90, cat: 'deep', deep: true, desc: 'Glowcaps feed the hold', jobs: 3, upkeep: 1, does: `Grows ${MUSHROOMS} glowcaps a month in every season, winter too.` },
@@ -83,6 +107,9 @@ export function def(race: Race | undefined, type: BuildingType | 'road', deep = 
 }
 
 export const BUILDABLE = (Object.keys(BUILD) as (BuildingType | 'road')[]).filter((k) => k !== 'keep' && !BUILD[k].found && !BUILD[k].auto);
+
+/** True if this race can build this type: its own buildings, and the shared ones it has not replaced. */
+export const builds = (race: Race, t: BuildingType | 'road') => t === 'road' || ((!BUILD[t].only || BUILD[t].only === race) && !NOT_BUILT[race].includes(t as BuildingType));
 
 export const CATEGORIES: [Category, string, string][] = [
   ['village', 'star', 'Village'], ['roads', 'road', 'Roads'], ['homes', 'home', 'Homes'], ['food', 'food', 'Food'], ['markets', 'market', 'Markets'],

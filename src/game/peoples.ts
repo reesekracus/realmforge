@@ -60,12 +60,13 @@ export const INFO: Record<Race, RaceInfo> = {
   },
 };
 
-type Named = { name: string; desc?: string; does?: string; bank?: boolean };
+type Named = { name: string; desc?: string; does?: string; bank?: boolean; deep?: boolean };
 
 /** Each race's own buildings. What they do is the same idea; the names and the telling are theirs. */
 export const NAMES: Record<Race, Partial<Record<BuildingType | 'road', Named>>> = {
   humans: {},
   elves: {
+    wonder: { name: 'The Starbloom Tree', desc: 'A Wonder, grown in three stages', does: 'Each stage adds a tenth to births and wakes the forest across the land. In full bloom, the realm’s mood never falls below 50.' },
     cottage: { name: 'Leaf-house', desc: 'A home in the boughs', does: 'Home for a household of up to 6, high among the leaves.' },
     farm: { name: 'Garden house', desc: 'A household and its gardens', does: 'Houses 4 and tends gardens that feed about 30 a month. Up to 3 open tiles around it become gardens.' },
     market: { name: 'Silk pavilion', desc: 'Trade under silk', does: 'Serves 40 people living within 7 tiles. Earns fees and lifts the mood.' },
@@ -93,6 +94,7 @@ export const NAMES: Record<Race, Partial<Record<BuildingType | 'road', Named>>> 
     gate: { name: 'Hedge gate', desc: 'An arch of living trees', does: 'A gate where the hedge crosses a path.' },
   },
   dwarves: {
+    wonder: { name: 'The Deep Throne Hall', deep: true, desc: 'A Wonder, carved in three stages', does: 'Carved in the Deep. Each stage adds 15% to the gold from the mines. Finished, the lost clans come home, and the hold no longer fears what stirs behind the Sealed Door.' },
     cottage: { name: 'Stone house', desc: 'Houses one clan family', does: 'Home for a family of up to 6, cut into the rock.' },
     farm: { name: 'Goat barn', desc: 'Goats and terraced plots', does: 'Houses 4 and raises goats and barley for about 30 a month on good ground; the foothills are poor. Up to 3 open tiles around it become plots.' },
     market: { name: 'Trade hall', desc: 'Trade, and food from the lowlands', does: 'Serves 40 people within 7 tiles and earns fees. Each hall buys up to 30 food a month from lowland traders, at 1 gold each.' },
@@ -121,6 +123,7 @@ export const NAMES: Record<Race, Partial<Record<BuildingType | 'road', Named>>> 
     gate: { name: 'Stone gate', desc: 'Iron doors and runes', does: 'A gate where the wall crosses a road.' },
   },
   orcs: {
+    wonder: { name: 'The Dread Spire', desc: 'A Wonder, raised in three stages', does: 'Each stage widens the band where the horde stays obedient by 5 at each end. Finished, a champion of the horde fights in every raid.' },
     cottage: { name: 'Hut', desc: 'Packs in a brood', does: 'Home for a brood of up to 6.' },
     farm: { name: 'Pig pen', desc: 'Pigs and grubby fields', does: 'Houses 4 and fattens pigs for about 30 a month. Up to 3 open tiles around it are trampled into pens.' },
     market: { name: 'Loot den', desc: 'Plunder changes hands', does: 'Serves 40 orcs within 7 tiles. Takes a cut of every swap.' },
