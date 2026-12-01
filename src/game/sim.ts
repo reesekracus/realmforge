@@ -103,6 +103,9 @@ export function stepMonth(s: GameState): MonthReport {
   const bearing = bs.filter((b) => b.type === 'orchard' && s.month - (b.at ?? -ORCHARD_BEARS) >= ORCHARD_BEARS).length;
   const fruit = sn === 1 || sn === 2 ? Math.round(bearing * ORCHARD * staffing) : 0;
   const wild = hunted + fished + fruit;
+  // What the woods, waters and orchards give over a whole year, for the Reeve's forecast.
+  const huntFull = bs.filter((b) => b.type === 'hunt').reduce((k, b) => k + HUNT * Math.min(1, forestNear(b) / 16), 0) * staffing;
+  const wildYear = Math.round(huntFull * 9 + count('fishery') * FISH * staffing * 10.5 + bearing * ORCHARD * staffing * 6);
   const eaten = Math.round(s.people * R.food + captives);
   // Dwarven trade halls buy food from the lowlands to keep about four months in store.
   const tradeHalls = race === 'dwarves' ? count('market') : 0;
@@ -185,8 +188,11 @@ export function stepMonth(s: GameState): MonthReport {
     if (sn === 3) mood.push(hard ? ['A hard winter', R.winterMood * 3] : ['Winter cold', R.winterMood]);
   } else {
     mood.push(['Life in the realm', 55]);
-    mood.push([!markets ? 'No market' : reach.trade < 0.75 ? 'Homes far from a market' : tradeCap < 1 ? 'Markets are crowded' : 'Markets nearby', Math.round(tradeCover * 14) - 4]);
-    if (s.people > 60 || watch) mood.push([!watch ? 'No Watch on the streets' : reach.safety < 0.75 ? 'Homes beyond the Watch' : safe >= 1 ? 'Safe streets (the Watch)' : 'Too few watchmen', Math.round(safe * 12) - 5]);
+    // A row that still helps says so; the complaint only shows once it hurts.
+    const mk = Math.round(tradeCover * 14) - 4;
+    mood.push([!markets ? 'No market' : reach.trade >= 0.75 && tradeCap >= 1 ? 'Markets nearby' : mk > 0 ? 'Markets for most homes' : reach.trade < 0.75 ? 'Homes far from a market' : 'Markets are crowded', mk]);
+    const sf = Math.round(safe * 12) - 5;
+    if (s.people > 60 || watch) mood.push([!watch ? 'No Watch on the streets' : safe >= 1 ? 'Safe streets (the Watch)' : sf > 0 ? 'The Watch on most streets' : reach.safety < 0.75 ? 'Homes beyond the Watch' : 'Too few watchmen', sf]);
     mood.push([`Tithe at ${s.tithe}%`, Math.round((8 - s.tithe) * (race === 'elves' ? 1.5 : 2.5))]);
     if (fed < 1) mood.push(['Not enough food', -Math.round((1 - fed) * 40)]);
     else if (s.stores > eaten * 2) mood.push(['Full granary', 5]);
@@ -304,7 +310,7 @@ export function stepMonth(s: GameState): MonthReport {
   s.month += 1;
   const report: MonthReport = {
     homes, workers, jobs, staffing,
-    food: { grown, eaten, fed, farms, soil, millBonus, toolBonus, season: sn, ...(wild ? { hunted, fished, fruit } : {}), ...(bakeBonus ? { bakeBonus } : {}), ...(mushrooms ? { mushrooms } : {}), ...(tradeHalls ? { bought } : {}) },
+    food: { grown, eaten, fed, farms, soil, millBonus, toolBonus, season: sn, ...(wild || wildYear ? { hunted, fished, fruit, wildYear } : {}), ...(bakeBonus ? { bakeBonus } : {}), ...(mushrooms ? { mushrooms } : {}), ...(tradeHalls ? { bought } : {}) },
     gold: { tithe, fees, upkeep, wages, roads, firewood, net, ...(s.deep ? { mines } : {}), ...(tradeHalls ? { trade } : {}), ...(travellers ? { travellers } : {}), ...(caravans ? { caravans } : {}), ...(upgrades.cost ? { upgrades: upgrades.cost } : {}) },
     levels: upgrades.levels, grew: upgrades.grew, slipped: upgrades.slipped,
     people: { births, settlers, deaths, leaving, grownUp, kids: s.kids, adults: a2, elders: s.elders, families: Math.max(1, Math.round(s.people / 4.5)), cold, ...(orcs ? { captives: s.captives, taken, escaped, revolt } : {}) },

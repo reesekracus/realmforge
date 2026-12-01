@@ -302,6 +302,7 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
   const helpedBy = () => {
     if (d.watch) r.helped.push(`${d.watch} Watch house${d.watch > 1 ? 's' : ''} within reach`);
     if (d.towers) r.helped.push(`${d.towers} wall tower${d.towers > 1 ? 's' : ''}`);
+    if (d.muster) r.helped.push(`${d.muster} fighters mustered from the warrens`);
     if (d.garrison) r.helped.push(`The garrison of the ${def(s.race, 'barracks').name.toLowerCase()}`);
     if (d.walled) r.helped.push(`The ${def(s.race, 'wall').name.toLowerCase()}: they had to break through`);
   };
@@ -425,7 +426,9 @@ function strikeText(s: GameState, t: Threat) {
   switch (t.kind) {
     case 'fire': return 'Fire! A roof has caught. The Watch is running with buckets.';
     case 'flood': return 'The river has burst its banks!';
-    case 'winter': return 'The hard winter has come. Firewood is dear and the old feel the cold.';
+    case 'winter': return s.race === 'elves' ? 'The hard winter has come. Firewood is dear, though the cold does not touch the Elves as it does Men.'
+      : s.race === 'orcs' ? 'The hard winter has come. Firewood is dear, and the old and the weak freeze in the pits.'
+      : 'The hard winter has come. Firewood is dear and the old feel the cold.';
     case 'wolves': return 'The wolves are among the farms!';
     case 'bandits': return `Bandits on the ${side} road!`;
     case 'raiders': return `Raiders on the ${side} road!`;
