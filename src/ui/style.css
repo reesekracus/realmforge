@@ -434,3 +434,4 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;user-
 .legendbox .li{display:inline-flex;align-items:center;gap:8px}
 .opt > span:first-child{flex:1 1 180px;min-width:0}
 .sgroup{display:flex;flex-direction:column}
+.btnrow a.btn{text-decoration:none}

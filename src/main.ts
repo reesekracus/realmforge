@@ -26,7 +26,8 @@ import {
   Clash, SlotMeta, SlotRow, Sync, account, fingerprint, allSaves, deleteSave, deviceName, fetchSave, local, localOnly, newSlotId, pack, saveNew, signOut, when,
 } from './cloud';
 import { showLogin } from './login';
-import { AUTOSAVES, Graphics, TEXT_SIZES, onPrefs, prefs, setPref } from './prefs';
+import { AUTOSAVES, Graphics, TEXT_SIZES, VOLUMES, onPrefs, prefs, setPref } from './prefs';
+import { Sfx, audioState, play, setScene, unlock, warm } from './audio';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const $$ = (s: string) => [...document.querySelectorAll<HTMLElement>(s)];
@@ -505,12 +506,14 @@ const toolHooks = {
     drag = null; world!.clearMarks(); setTag(null);
     if (kind === 'wall') {
       const ch = placeWall(s, path, undo);
-      if (!ch) { toast(r.last || 'Nothing to build there'); return; }
+      if (!ch) { toast(r.last || 'Nothing to build there'); play('ui_error'); return; }
+      play('build_stone');
       changed(ch, `${ch.tiles.length} ${D('wall').name.toLowerCase()} raised`);
       return;
     }
     const ch = placeRoad(s, path, undo);
-    if (!ch) { toast(r.last || 'Nothing to build there'); return; }
+    if (!ch) { toast(r.last || 'Nothing to build there'); play('ui_error'); return; }
+    play(ch.bridges ? 'bridge' : inDeep(s) ? 'demolish' : 'road');
     changed(ch, inDeep(s) ? 'Tunnel dug' : ch.bridges ? `Bridge built across the river${ch.tiles.length > ch.bridges ? `, with ${ch.tiles.length - ch.bridges} ${ch.tiles.length - ch.bridges > 1 ? 'tiles' : 'tile'} of road` : ''}` : ch.tiles.length > 1 ? `${ch.tiles.length} roads laid` : 'Road laid');
     if (ch.found?.length) foundInDeep(ch.found);
     advanceGuide('road');
@@ -530,7 +533,8 @@ const toolHooks = {
 function build(t: BuildingType, x: number, y: number) {
   const why = whyNot(s, t, x, y);
   const ch = why ? null : placeBuilding(s, t, x, y, undo);
-  if (!ch) { toast(why || 'Can’t build there'); return; }
+  if (!ch) { toast(why || 'Can’t build there'); play('ui_error'); return; }
+  play(buildSound(t));
   pending = null;
   $<HTMLButtonElement>('#pbOk').disabled = true;
   hint(isBrowser() ? 'Click to build another, or Esc to stop.' : 'Tap to place another, or ✕ when done.');
@@ -602,6 +606,7 @@ function month() {
   const tier1 = tierOf(s.people), sn1 = season(s);
   if (tierRank(tier1) > tierRank(tier0)) {
     const opened = (Object.keys(BUILD) as Tool[]).filter((k) => D(k).tier === tier1).map((k) => D(k).name);
+    play('fanfare');
     announce(`${CITY} is now a ${tier1}!${opened.length ? ' New to build: ' + opened.join(', ') + '.' : ''}`, 'omen');
   } else if (r.food.fed < 1) announce('People are going hungry. Build farmsteads, or a mill on the river.', 'danger');
   else if (s.gold < 0) announce('The treasury is empty. Raise the tithe or build market stalls.', 'danger');
@@ -631,6 +636,8 @@ function month() {
   }
   if (sn1 !== sn0) land?.setSeason(sn1);
   onThreats(stepThreats(s));
+  if (r.people.leaving > 0 && RACE === 'elves' && s.month % 4 === 0) play('ships', { vol: 0.6 });
+  sound();
   land?.setTown(s.people, sn1);
   hud();
   if (sheet && sheet !== 'saves') renderSheet();
@@ -676,7 +683,7 @@ let sheet: SheetKind | null = null;
 function openStat(k: SheetKind) { if (!isBrowser()) openBuild(false); if (tool) setTool(null); sheet = k; renderSheet(); }
 /** The login code stays shown while Settings is open, even as the sheet redraws each month. */
 let codeShown = false;
-function closeInfo() { sheet = null; codeShown = false; $('#info').hidden = true; }
+function closeInfo() { if (!$('#info').hidden) play('ui_close'); sheet = null; codeShown = false; $('#info').hidden = true; }
 $('#infoClose').onclick = () => { closeInfo(); world?.clearMarks(); };
 $$('[data-stat]').forEach((b) => (b.onclick = () => openStat(b.dataset.stat as SheetKind)));
 $('#needBtn').onclick = () => openStat('need');
@@ -777,12 +784,21 @@ function renderSheet() {
       `<div class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => `<button data-pref="${key}" data-v="${v}" aria-pressed="${v === cur}">${l}</button>`).join('')}</div>`;
     const tog = (key: string, on: boolean, label: string, note: string) =>
       `<div class="opt"><span>${label}<br><span class="hint">${note}</span></span><button class="tog" data-pref="${key}" data-v="${on ? 0 : 1}" aria-pressed="${on}" aria-label="${label}"></button></div>`;
+    // Volumes saved before the steps were fixed light up the nearest step.
+    const near = (v: number) => VOLUMES.reduce((a, [w]) => (Math.abs(w - v) < Math.abs(a - v) ? w : a), VOLUMES[0][0]);
     const lvNote = threats().level === 'peaceful' ? 'Peaceful turns off raids and wolves. Fires, floods and hard winters still happen, gently.' : threats().level === 'gentle' ? 'Gentle: threats come half as often and bands are smaller.' : threats().level === 'harsh' ? 'Harsh: threats come more often and bands are bigger.' : 'Every threat is warned before it arrives. Peaceful turns raids off.';
     body = `${loginBlock()}
       <div class="sgroup"><div class="slab"><span>Game</span></div>
         <div class="opt"><span>Speed</span>${seg('speed', [[0, 'Pause'], [1, '1×'], [2, '2×'], [3, '3×']], s.paused ? 0 : s.speed, 'Game speed')}</div>
         <div class="opt"><span>Threats<br><span class="hint">${lvNote}</span></span>${seg('level', (Object.keys(LEVELS) as ThreatLevel[]).map((k) => [k, LEVELS[k].name]), threats().level, 'Threat level')}</div>
         <div class="opt"><span>Autosave<br><span class="hint">Also saved after everything you build.</span></span>${seg('autosave', AUTOSAVES, prefs.autosave, 'Autosave every')}</div></div>
+      <div class="sgroup"><div class="slab"><span>Sound</span></div>
+        ${tog('muted', !prefs.muted, 'All sound', prefs.muted ? 'All sound is off.' : 'Music, effects and the sounds of the land.')}
+        <div class="opt"><span>Music</span>${seg('music', VOLUMES, near(prefs.music), 'Music volume')}</div>
+        <div class="opt"><span>Effects<br><span class="hint">Building, alarms and buttons.</span></span>${seg('effects', VOLUMES, near(prefs.effects), 'Effects volume')}</div>
+        <div class="opt"><span>Ambience<br><span class="hint">River, birds, wind and the murmur of the town.</span></span>${seg('ambient', VOLUMES, near(prefs.ambient), 'Ambience volume')}</div>
+        <p class="hint">All music and sounds are free to use: public domain and CC0.</p>
+        <div class="btnrow"><a class="btn sec" href="audio/CREDITS.txt" target="_blank" rel="noopener">Music and sound credits</a></div></div>
       <div class="sgroup"><div class="slab"><span>Display</span></div>
         <div class="opt"><span>Graphics<br><span class="hint">${prefs.graphics === 'high' ? 'Sharpest map, for newer devices.' : prefs.graphics === 'balanced' ? 'A little softer, and lighter on the phone.' : 'Softest map, for older phones.'}</span></span>${seg('graphics', [['high', 'High'], ['balanced', 'Balanced'], ['low', 'Low']], prefs.graphics, 'Graphics quality')}</div>
         ${tog('battery', prefs.battery, 'Battery saver', 'Fewer frames, lighter weather and smoke. The town still lives.')}
@@ -859,6 +875,7 @@ function renderSheet() {
   }
   $('#infoT').textContent = V(title);
   $('#infoB').innerHTML = V(body);
+  if ($('#info').hidden) play('ui_open');
   $('#info').hidden = false;
 
   // Wire the controls inside.
@@ -875,6 +892,8 @@ function renderSheet() {
     else if (k === 'battery' || k === 'colorblind' || k === 'reduceMotion') setPref(k, v === '1');
     else if (k === 'fps') { setPref('battery', false); setPref('fps', Number(v) as 30 | 60); }
     else if (k === 'text' || k === 'autosave') setPref(k, Number(v));
+    else if (k === 'music' || k === 'effects' || k === 'ambient') { setPref(k, Number(v)); if (k === 'effects') play('ui_tap', { vol: 2 }); }
+    else if (k === 'muted') setPref('muted', v === '0');
     if (sheet === 'settings') { const y = $('#infoB').scrollTop; renderSheet(); $('#infoB').scrollTop = y; document.querySelector<HTMLElement>(`[data-pref="${k}"][aria-pressed="true"]`)?.focus(); }
   }));
   const rb = document.getElementById('rebuildBtn');
@@ -899,7 +918,11 @@ function renderSheet() {
   const demo = document.getElementById('demoBtn');
   if (demo && typeof sheet === 'object' && 'x' in sheet) {
     const { x, y } = sheet;
-    demo.onclick = () => { const ch = demolish(s, x, y, undo); if (ch) { closeInfo(); changed(ch, `${ch.label} removed`); } };
+    demo.onclick = () => {
+      const t = tileAt(mapOf(s), x, y), b = t && t.b >= 0 ? mapOf(s).buildings[t.b] : null;
+      const ch = demolish(s, x, y, undo);
+      if (ch) { play(b && buildSound(b.type) === 'build_wood' ? 'demolish_wood' : 'demolish'); closeInfo(); changed(ch, `${ch.label} removed`); }
+    };
   }
   const reset = document.getElementById('resetBtn');
   if (reset) reset.onclick = () => {
@@ -914,11 +937,12 @@ function renderSheet() {
   const wl = document.getElementById('warlordBtn');
   if (wl) wl.onclick = summonWarlord;
   const fb = document.getElementById('feastBtn');
-  if (fb) fb.onclick = () => { if (holdFeast(s)) { toast(RACE === 'orcs' ? 'The horde gorges itself' : 'The feast begins on the green'); fc = forecast(); hud(); save(); renderSheet(); } };
+  if (fb) fb.onclick = () => { if (holdFeast(s)) { play('cheer'); toast(RACE === 'orcs' ? 'The horde gorges itself' : 'The feast begins on the green'); fc = forecast(); hud(); save(); renderSheet(); } };
   const wb = document.getElementById('wonderBtn');
   if (wb) wb.onclick = () => {
     const why = raiseWonder(s);
-    if (why) { toast(why); return; }
+    if (why) { toast(why); play('ui_error'); return; }
+    play('wonder');
     // A Wonder's stone is set: the undo list can't take it back.
     undo.length = 0;
     const w = wonderOf(s)!, nm = D('wonder').name;
@@ -928,7 +952,8 @@ function renderSheet() {
   };
   $$('[data-rite]').forEach((b) => (b.onclick = () => {
     const k = b.dataset.rite as RiteKind, why = holdRite(s, k);
-    if (why) { toast(why); return; }
+    if (why) { toast(why); play('ui_error'); return; }
+    play('harp'); play('chest', { delay: 0.25 });
     announce(`${RITES[k].name}. ${RITE_SAY[k]}`, 'omen');
     fc = forecast(); hud(); save(); renderSheet();
   }));
@@ -1177,10 +1202,12 @@ function onThreats(ev: ThreatEvent[]) {
     if (e.type === 'over') {
       for (const [x, y] of t.result?.burned ?? []) land?.refresh([y * s.map.size + x]);
       announce(e.text, t.result?.outcome === 'driven' ? '' : 'danger', { x: t.x, y: t.y });
+      if (t.result?.outcome === 'driven' && t.kind !== 'winter') play('cheer');
       crierReport = t.id;
       if (!sheet && !tool && !cardOpen) openReport(t.id);
     } else {
       announce(e.text, e.type === 'strike' ? 'danger' : 'omen', where(t));
+      play(threatSound(t.kind, e.type));
       crierReport = null;
       if (e.first) dangerCard(t);
     }
@@ -1188,6 +1215,21 @@ function onThreats(ev: ThreatEvent[]) {
   if (ev.some((e) => e.type === 'over')) { fc = forecast(); save(); }
   land?.setThreats(threats().list);
   marks();
+  sound();
+}
+
+/* ---------- sound ---------- */
+/** Stone-built things ring a chisel; the rest a hammer. Dwarves build everything in stone. */
+const STONE = new Set<string>(['keep', 'wall', 'tower', 'quarry', 'well', 'wonder', 'chapel', 'shrine', 'barracks', 'smithy', 'mhall', 'mshaft']);
+const buildSound = (t: string): Sfx => (RACE === 'dwarves' || STONE.has(t) ? 'build_stone' : 'build_wood');
+function threatSound(k: ThreatKind, stage: 'omen' | 'strike' | 'over'): Sfx {
+  if (stage === 'omen') return RAIDS.includes(k) ? 'wardrum' : RACE === 'orcs' ? 'crow' : 'bell';
+  return k === 'fire' ? 'fire' : k === 'flood' ? 'flood' : k === 'winter' ? 'bell' : k === 'wolves' ? 'roar' : 'battle';
+}
+/** Music and ambience follow the season, the Deep and any danger that is striking now. */
+function sound() {
+  const danger = threats().list.some((t) => t.stage === 'strike' && t.kind !== 'winter');
+  setScene({ race: RACE, deep: inDeep(s), season: season(s), danger, people: s.people });
 }
 
 /** The crier follows a raid as it happens. */
@@ -1333,6 +1375,7 @@ function setLayer(l: 'surface' | 'deep') {
   setTool(null); closeInfo();
   if (l === 'deep') landTab = tab;
   s.layer = l;
+  play('stone_door'); sound();
   tab = l === 'deep' ? 'deep' : landTab;
   renderTabs();
   $$('#layerSw button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.layer === l)));
@@ -1436,6 +1479,7 @@ function summonWarlord() {
   if (s.gold < WARLORD.cost || (s.warlord ?? -1) > s.month) return;
   s.gold -= WARLORD.cost; s.warlord = s.month + WARLORD.months;
   s.mood = Math.min(100, s.mood + WARLORD.fear);
+  play('roar', { rate: 0.8 }); play('wardrum', { delay: 0.3 });
   fc = forecast(); hud(); save(); renderSheet();
   announce(`The Warlord walks the pits. Every orc in ${CITY} bows its head.`, 'omen');
 }
@@ -1456,6 +1500,7 @@ function newcomers() {
     <p class="hint">${free >= o.n ? `We have ${free} free homes for them.` : `We have only ${free} free home${free === 1 ? '' : 's'}: build more, or they will crowd in with our families.`}</p>
     <button class="btn pri wide" id="kinYes">Welcome them</button><button class="btn sec wide" id="kinNo">Turn them away</button></div>`;
   sc.hidden = false;
+  play('horn');
   const close = () => { sc.hidden = true; if (!wasPaused) setSpeed(s.speed); fc = forecast(); hud(); save(); };
   $('#kinYes').onclick = () => { const n = welcome(s); close(); land?.setTown(s.people, season(s)); announce(`${n} ${I.tag.toLowerCase()} have settled in ${CITY}.`, 'omen'); };
   $('#kinNo').onclick = () => { s.offer = null; close(); crier(`The ${I.tag.toLowerCase()} move on down the road.`); };
@@ -1515,10 +1560,18 @@ world.init().then(() => {
 });
 crier(loaded.resumed ? `Welcome back to ${CITY}.` : `Welcome to ${CITY}. Drag to look around.`);
 
+// Sound may only start from a gesture: the first touch, click or key turns it on.
+const wake = () => { unlock(); warm(); sound(); };
+for (const ev of ['pointerdown', 'keydown'] as const) document.addEventListener(ev, wake, { capture: true, passive: true });
+document.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest?.('button');
+  if (b && !b.disabled) play(b.classList.contains('tog') ? 'ui_toggle' : 'ui_tap');
+}, { capture: true, passive: true });
+
 // For automated tests and screenshots.
 (window as unknown as { realmforge: unknown }).realmforge = {
   get world() { return world; }, state: s, undo, month, setTool, build, whyNot: (t: Tool, x: number, y: number) => whyNot(s, t, x, y),
-  setLayer, summonWarlord, newcomers, changed, openBuilding, renderCards,
+  setLayer, summonWarlord, newcomers, changed, openBuilding, renderCards, audio: audioState,
   /** Homes an overlay marks as left out (for screenshots of the pattern). */
   uncovered: (k: Exclude<Overlay, 'soil'>) => { const cov = coverage(s.map, ...OVL[k].types); return s.map.buildings.filter((b) => D(b.type).homes && !b.ruin && !cov[b.y * s.map.size + b.x]).map((b) => ({ x: b.x, y: b.y })); },
   raiseWonder: () => { const why = raiseWonder(s); if (!why) { undo.length = 0; const w = wonderOf(s)!; (s.deep?.buildings.includes(w) ? deepView : land)?.refresh([w.y * mapOf(s).size + w.x]); fc = forecast(); hud(); } return why; },

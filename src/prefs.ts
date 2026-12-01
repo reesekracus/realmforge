@@ -20,6 +20,8 @@ export interface Prefs {
   music: number;
   effects: number;
   ambient: number;
+  /** All sound off, whatever the volumes. */
+  muted: boolean;
 }
 
 const KEY = 'realmforge.prefs.v1';
@@ -28,7 +30,7 @@ const lowEnd = () => (navigator.hardwareConcurrency || 8) <= 4;
 
 export const DEFAULTS = (): Prefs => ({
   graphics: lowEnd() ? 'balanced' : 'high', battery: false, fps: 60, text: 1, colorblind: false, reduceMotion: systemReduce(),
-  autosave: 60, music: 0.6, effects: 0.8, ambient: 0.6,
+  autosave: 60, music: 0.6, effects: 0.8, ambient: 0.6, muted: false,
 });
 
 function load(): Prefs {
@@ -71,4 +73,6 @@ export function applyDocument() {
 applyDocument();
 
 export const TEXT_SIZES: [number, string][] = [[1, 'Normal'], [1.15, 'Large'], [1.3, 'Largest']];
+/** Volume steps offered in Settings. */
+export const VOLUMES: [number, string][] = [[0, 'Off'], [0.3, 'Low'], [0.6, 'Medium'], [1, 'High']];
 export const AUTOSAVES: [number, string][] = [[30, '30 s'], [60, '1 min'], [180, '3 min']];
