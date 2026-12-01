@@ -120,6 +120,9 @@ export function defenceAt(s: GameState, x: number, y: number, from?: { x: number
   return { watch, towers, muster, garrison, walled, fighters, strength: fighters * Math.max(0.4, staffing) * (walled ? 1.5 : 1) };
 }
 
+/** Odds the Watch puts out a fire with nothing lost, before the season, wells, staffing and crowding. */
+export const FIRE_ODDS = 0.72;
+
 /** Fighters in each barracks. */
 export const GARRISON = 12;
 
@@ -308,17 +311,39 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
   };
 
   if (t.kind === 'fire') {
-    helpedBy();
-    if (d.watch || d.towers) {
-      r.outcome = 'driven'; r.gold = 10; r.wounded = 1;
-      r.helped.push('The Watch’s bucket line');
-      r.advice = 'The Watch put it out before it spread. Keep a Watch house near every street of thatch.';
-    } else if (target && live(m).some((w) => w.type === 'well' && inReach('well', w.x, w.y, target.x, target.y))) {
+    // The Watch, or soldiers from a barracks close by, run with buckets. They save the street most times, not every time.
+    const wells = live(m).filter((w) => w.type === 'well');
+    const wet = !!target && wells.some((w) => inReach('well', w.x, w.y, target.x, target.y));
+    const camp = live(m).some((o) => o.type === 'barracks' && inReach('barracks', o.x, o.y, t.x, t.y));
+    const well = def(s.race, 'well').name.toLowerCase(), guard = def(s.race, 'watch').name;
+    if (d.watch) r.helped.push(`${d.watch} ${guard}${d.watch > 1 ? 's' : ''} within reach`);
+    if (d.towers) r.helped.push(`${d.towers} wall tower${d.towers > 1 ? 's' : ''}`);
+    if (camp) r.helped.push(`Soldiers from the ${def(s.race, 'barracks').name.toLowerCase()}`);
+    if (d.watch || d.towers || camp) {
+      const staffing = s.report?.staffing ?? 1, summer = Math.floor((M % 12) / 3) === 1, packed = target ? crowd(m, target) : 0;
+      const short = Math.max(0, 1 - staffing) * 0.5, tight = Math.max(0, packed - 4) * 0.03;
+      const odds = Math.min(0.97, Math.max(0.4, FIRE_ODDS + (wet ? 0.1 : 0) - (summer ? 0.1 : 0) - short - tight));
+      if (wet) r.helped.push(`A ${well} close by`);
+      if (draw(seed, M, 37) < odds) {
+        r.outcome = 'driven'; r.gold = 10; r.wounded = 1;
+        r.helped.push('The bucket line');
+        r.advice = 'The fire was put out before it spread. Keep a Watch house near every street of thatch.';
+      } else {
+        r.outcome = 'held'; r.gold = 10; r.wounded = 1;
+        r.burned = target ? [[target.x, target.y]] : [];
+        const why = short >= 0.1 ? 'There were too few hands on the bucket line: fill the empty jobs.'
+          : tight > 0 ? 'The street was packed with thatch. Leave gaps between rows, or build in stone near a quarry.'
+          : summer && !wet ? `It was a dry summer and no ${well} was close. A ${well} nearby makes the bucket line quicker.`
+          : summer ? 'It was a dry summer, and the thatch went up too fast to save.'
+          : !wet ? `No ${well} was close, so the buckets came too slowly. Dig a ${well} among the homes.`
+          : 'The roof caught too fast to save. Homes in stone near a quarry never catch.';
+        r.advice = `The fire was stopped before it spread, but one home burned. ${why}`;
+      }
+    } else if (target && wet) {
       r.outcome = 'held'; r.gold = 10; r.wounded = 1;
       r.burned = [[target.x, target.y]];
-      const w = def(s.race, 'well').name.toLowerCase();
-      r.helped.push(`A ${w} close by: the neighbours’ bucket line`);
-      r.advice = `The ${w} stopped it spreading, but one home burned. A Watch house nearby would have saved it.`;
+      r.helped.push(`A ${well} close by: the neighbours’ bucket line`);
+      r.advice = `The ${well} stopped it spreading, but one home burned. A Watch house nearby would likely have saved it.`;
     } else {
       r.outcome = 'lost';
       const near = live(m).filter((o) => o !== target && isHome(o) && !stone(m, o) && Math.hypot(o.x - t.x, o.y - t.y) <= 1.5).slice(0, 2);
