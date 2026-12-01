@@ -393,7 +393,7 @@ export function stepMonth(s: GameState): MonthReport {
     s.captives = Math.max(0, captives + taken - escaped);
     // Below REVOLT a building is put to the torch.
     if (spirit0 < REVOLT && draw(m.seed, s.month, 11) < 0.5) {
-      const list = m.buildings.filter((b) => !b.ruin && b.type !== 'keep');
+      const list = m.buildings.filter((b) => !b.ruin && b.type !== 'keep' && b.type !== 'wonder');
       const b = list[Math.floor(draw(m.seed, s.month, 12) * list.length)];
       if (b) { b.ruin = true; revolt = [b.x, b.y]; }
     }
