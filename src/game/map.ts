@@ -22,6 +22,8 @@ export type BuildingType =
   | 'chapel' | 'tower' | 'shrine'
   /** Homes and services: wells, greens, healers, inns, schools and granaries. */
   | 'well' | 'green' | 'healer' | 'inn' | 'school' | 'granary'
+  /** Food, crafts and defense: forest and water food, orchards, bakeries, timber and stone, caravans, walls and the garrison. */
+  | 'hunt' | 'fishery' | 'orchard' | 'bakery' | 'timber' | 'quarry' | 'post' | 'barracks' | 'wall' | 'gate'
   /** The dwarves' Deep: what they build, and what they find. */
   | 'mshaft' | 'mhall' | 'ore' | 'gems' | 'sdoor';
 
@@ -36,6 +38,8 @@ export interface Building {
   ruin?: boolean;
   /** Homes only: level 2 or 3, grown in place once the services they need are in reach. */
   lvl?: 2 | 3;
+  /** The month it was built (orchards bear from their third year). */
+  at?: number;
 }
 
 export interface GameMap {

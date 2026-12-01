@@ -7,6 +7,8 @@ import { Fire, Life } from './life';
 import { FOLK, FolkKind, RAID, Walkers } from './walkers';
 import type { Threat } from '../game/threats';
 import { seasonTrees } from './seasonart';
+import { NOT_BUILT } from '../game/peoples';
+import type { Race } from '../game/races';
 
 const ART = 'art/';
 
@@ -22,6 +24,7 @@ async function tex(src: string, fallback?: string): Promise<Texture> {
 const WIDTH: Record<BuildingType, number> = {
   cottage: 1, farm: 1.15, market: 1, smithy: 1.1, mill: 1.15, watch: 0.9, keep: 1.7, chapel: 1.2, tower: 1.1, shrine: 1.1,
   well: 0.6, green: 1.1, healer: 1, inn: 1.1, school: 1.1, granary: 1,
+  hunt: 1, fishery: 1, orchard: 1.1, bakery: 1, timber: 1.05, quarry: 1.1, post: 1.15, barracks: 1.15, wall: 1.02, gate: 1.08,
   mshaft: 1.15, mhall: 1.1, ore: 0.95, gems: 0.9, sdoor: 0.9,
 };
 
@@ -186,7 +189,8 @@ export class WorldView {
       this.ruinTex = ruin;
       this.walkers = new Walkers(this.objects, { folk: Object.fromEntries(FOLK.map((k, i) => [k, folk[i]])) as Record<FolkKind, Texture>, wolves, band, camp, shadow: this.shadow, scale: ({ humans: 1, elves: 1.08, dwarves: 0.8, orcs: 1.04 } as Record<string, number>)[race] ?? 1 });
     }
-    const rest = (Object.keys(WIDTH) as BuildingType[]).filter((t) => !this.bt[t] && (deep ? !!DEEP_ART[t] : !DEEP_ART[t]));
+    const never = NOT_BUILT[race as Race] ?? [];
+    const rest = (Object.keys(WIDTH) as BuildingType[]).filter((t) => !this.bt[t] && !never.includes(t) && (deep ? !!DEEP_ART[t] : !DEEP_ART[t]));
     Promise.all(rest.map(loadB)).then(() => (this.dirty = true)).catch((e) => console.error(e));
 
     for (let i = 0; i < map.tiles.length; i++) this.syncTrees(i);

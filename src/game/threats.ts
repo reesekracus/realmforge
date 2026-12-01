@@ -101,18 +101,36 @@ const isHome = (b: Building) => b.type === 'cottage' || b.type === 'farm';
 const name = (b: Building, s: GameState) => def(s.race, b.type).name.toLowerCase();
 
 /** The Watch and wall towers within reach of a place, and how many fighters that makes. Towers count double. */
-export function defenceAt(s: GameState, x: number, y: number) {
-  let watch = 0, towers = 0;
+export function defenceAt(s: GameState, x: number, y: number, from?: { x: number; y: number }) {
+  let watch = 0, towers = 0, barracks = 0;
   for (const b of live(s.map)) {
     if (b.type === 'watch' && inReach('watch', b.x, b.y, x, y)) watch++;
     if (b.type === 'tower' && inReach('watch', b.x, b.y, x, y)) towers++;
+    if (b.type === 'barracks') barracks++;
   }
   const staffing = s.report?.staffing ?? 1, R = rules(s);
   // Fighters per Watch house and tower depend on the race (three human watchmen; a tower's archers count double).
   // Orcs also muster the whole horde: one fighter for every so many adults.
   const muster = R.muster ? Math.floor(Math.max(0, s.people - s.kids - s.elders) / R.muster) : 0;
-  const fighters = watch * R.watch + towers * R.tower + muster;
-  return { watch, towers, muster, fighters, strength: fighters * Math.max(0.4, staffing) };
+  // The garrison meets every raid, wherever it strikes.
+  const garrison = barracks * GARRISON;
+  const fighters = watch * R.watch + towers * R.tower + muster + garrison;
+  // Behind a wall, every defender counts half again.
+  const walled = !!from && wallBetween(s.map, from, { x, y });
+  return { watch, towers, muster, garrison, walled, fighters, strength: fighters * Math.max(0.4, staffing) * (walled ? 1.5 : 1) };
+}
+
+/** Fighters in each barracks. */
+export const GARRISON = 12;
+
+/** True if a wall or gate stands on the straight line between two places. */
+export function wallBetween(m: GameMap, a: { x: number; y: number }, b: { x: number; y: number }) {
+  const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2);
+  for (let k = 1; k < steps; k++) {
+    const t = tileAt(m, Math.round(a.x + ((b.x - a.x) * k) / steps), Math.round(a.y + ((b.y - a.y) * k) / steps));
+    if (t && t.b >= 0) { const o = m.buildings[t.b]; if ((o.type === 'wall' || o.type === 'gate') && !o.ruin) return true; }
+  }
+  return false;
 }
 
 /** Where a road leaves the map: a band on the road comes in from there. */
@@ -182,16 +200,18 @@ export function stepThreats(s: GameState): ThreatEvent[] {
 
   if (L.nature > 0) {
     // Fire: dry summers and the smithy's sparks.
-    if (M >= 8 && homes.length >= 8 && !busy('fire') && rested('fire', 8)) {
+    // Homes near a quarry are built in stone and never catch.
+    const thatch = homes.filter((b) => !stone(m, b));
+    if (M >= 8 && thatch.length >= 8 && !busy('fire') && rested('fire', 8)) {
       const smithies = live(m).filter((b) => b.type === 'smithy');
       // Wells: buckets close at hand stop most sparks from catching.
       const wells = live(m).filter((b) => b.type === 'well');
       const wet = (b: { x: number; y: number }) => wells.some((w) => inReach('well', w.x, w.y, b.x, b.y));
-      const dry = homes.filter((b) => !wet(b)).length / homes.length;
+      const dry = thatch.filter((b) => !wet(b)).length / thatch.length;
       const p = (0.03 + (sn === 1 ? 0.04 : 0) + (smithies.length ? 0.015 : 0)) * L.nature * (0.4 + 0.6 * dry);
       if (roll(11, p)) {
         // Thatch nearest the smithy, or any crowded street.
-        const scored = homes.map((b) => ({ b, k: crowd(m, b) * 2 - (wet(b) ? 4 : 0) + (smithies.some((f) => Math.hypot(f.x - b.x, f.y - b.y) <= 3) ? 3 : 0) + draw(m.seed, M, 12 + b.x * 31 + b.y) }));
+        const scored = thatch.map((b) => ({ b, k: crowd(m, b) * 2 - (wet(b) ? 4 : 0) + (smithies.some((f) => Math.hypot(f.x - b.x, f.y - b.y) <= 3) ? 3 : 0) + draw(m.seed, M, 12 + b.x * 31 + b.y) }));
         scored.sort((a, b) => b.k - a.k);
         const b = scored[0].b;
         add({ kind: 'fire', strike: M + 1, span: 1, x: b.x, y: b.y, size: 1 });
@@ -276,12 +296,14 @@ function nearestForest(m: GameMap, x: number, y: number) {
 /** Decides how it goes, from the defences standing on the day it strikes. */
 export function resolve(s: GameState, t: Threat): ThreatResult {
   const m = s.map, seed = m.seed, M = s.month;
-  const d = defenceAt(s, t.x, t.y);
+  const d = defenceAt(s, t.x, t.y, t.kind === 'wolves' ? undefined : t.from);
   const r: ThreatResult = { outcome: 'driven', burned: [], gold: 0, food: 0, wounded: 0, lost: 0, defenders: d.fighters, helped: [], advice: '' };
   const target = live(m).find((b) => b.x === t.x && b.y === t.y);
   const helpedBy = () => {
     if (d.watch) r.helped.push(`${d.watch} Watch house${d.watch > 1 ? 's' : ''} within reach`);
     if (d.towers) r.helped.push(`${d.towers} wall tower${d.towers > 1 ? 's' : ''}`);
+    if (d.garrison) r.helped.push(`The garrison of the ${def(s.race, 'barracks').name.toLowerCase()}`);
+    if (d.walled) r.helped.push(`The ${def(s.race, 'wall').name.toLowerCase()}: they had to break through`);
   };
 
   if (t.kind === 'fire') {
@@ -298,7 +320,7 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
       r.advice = `The ${w} stopped it spreading, but one home burned. A Watch house nearby would have saved it.`;
     } else {
       r.outcome = 'lost';
-      const near = live(m).filter((o) => o !== target && isHome(o) && Math.hypot(o.x - t.x, o.y - t.y) <= 1.5).slice(0, 2);
+      const near = live(m).filter((o) => o !== target && isHome(o) && !stone(m, o) && Math.hypot(o.x - t.x, o.y - t.y) <= 1.5).slice(0, 2);
       r.burned = [target, ...near].filter(Boolean).map((b) => [b!.x, b!.y]);
       r.lost = draw(seed, M, 31) < 0.4 ? 1 : 0; r.wounded = 2;
       r.helped.push('Nothing: no Watch was near');
@@ -358,6 +380,8 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
   return r;
 }
 
+/** A home within reach of a quarry is built in stone. */
+export const stone = (m: GameMap, b: { x: number; y: number }) => live(m).some((q) => q.type === 'quarry' && inReach('quarry', q.x, q.y, b.x, b.y));
 const granary = (m: GameMap) => live(m).some((b) => b.type === 'granary');
 
 /** The damage lands as the month ends. */

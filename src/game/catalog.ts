@@ -26,6 +26,10 @@ export interface BuildDef {
   deep?: boolean;
   /** Found in the rock; cannot be built or pulled down. */
   found?: boolean;
+  /** Not chosen from the menu: made by another tool (a gate is a wall laid across a road). */
+  auto?: boolean;
+  /** Laid by dragging, like roads, with no road needed beside it. */
+  drawn?: boolean;
 }
 
 /** Gold a month from a fully worked mine shaft on each kind of seam. */
@@ -53,6 +57,16 @@ export const BUILD: Record<BuildingType | 'road', BuildDef> = {
   inn: { name: 'Inn', cost: 130, cat: 'markets', desc: 'Ale, beds and travellers', tier: 'Village', jobs: 3, upkeep: 2, does: 'Travellers pay for beds and ale, and newcomers ask to settle twice as often. Homes need one in reach to grow to level 3.' },
   school: { name: 'School', cost: 180, cat: 'village', desc: 'Letters and numbers', tier: 'Town', jobs: 2, upkeep: 4, does: 'Smithies and mills within 9 tiles work 10% better. Homes need one in reach to grow to level 3.' },
   granary: { name: 'Granary', cost: 120, cat: 'food', desc: 'Grain against the lean months', tier: 'Village', jobs: 1, upkeep: 2, does: 'Holds 400 more food, and halves what raiders steal or floods spoil from the stores.' },
+  hunt: { name: 'Hunting lodge', cost: 50, cat: 'food', desc: 'Game from the woods', jobs: 2, does: 'Hunters bring in up to 18 food a month from forest within 4 tiles, in every season but winter. The more forest, the more game.' },
+  fishery: { name: 'Fishery', cost: 70, cat: 'food', desc: 'Nets on the river; needs a bank', tier: 'Village', jobs: 2, upkeep: 1, bank: true, does: 'Catches 24 food a month, half that in winter. Must stand beside water.' },
+  orchard: { name: 'Orchard', cost: 80, cat: 'food', desc: 'Fruit trees, slow to bear', tier: 'Village', jobs: 2, does: 'From its third year, bears 40 food a month in summer and autumn. Blossom lifts the mood of homes within 5 tiles.' },
+  bakery: { name: 'Bakery', cost: 100, cat: 'workshops', desc: 'Bread; best beside a mill', tier: 'Village', jobs: 2, upkeep: 2, does: 'Beside a mill (within 2 tiles), the mill’s farms feed 15% more. Fresh bread lifts the mood of homes within 7 tiles.' },
+  timber: { name: 'Timber yard', cost: 60, cat: 'workshops', desc: 'Cut timber, cheaper building', jobs: 2, upkeep: 1, does: 'Anything built within 8 tiles costs 15% less.' },
+  quarry: { name: 'Quarry', cost: 140, cat: 'workshops', desc: 'Stone; needs stony high ground', tier: 'Town', jobs: 3, upkeep: 3, does: 'Homes within 8 tiles are built in stone and never catch fire. Walls cost a quarter less. Must stand on poor, stony ground.' },
+  post: { name: 'Trading post', cost: 220, cat: 'markets', desc: 'Caravans from far realms', tier: 'Town', jobs: 2, upkeep: 4, does: 'On a road that runs to the edge of the map, caravans come to trade: 2 gold a month for each market, up to 10 markets for each post.' },
+  barracks: { name: 'Barracks', cost: 300, cat: 'defense', desc: 'A standing garrison', tier: 'City', jobs: 6, upkeep: 12, does: 'A garrison of 12 meets every raid, anywhere in the town.' },
+  wall: { name: 'Walls and gate', cost: 3, cat: 'defense', desc: 'Drag to raise a wall', tier: 'Town', drawn: true, does: 'Drag to raise a wall, like a road; where it crosses a road it becomes a gate. Raiders must break through, so defenders count half again as many behind it. Every 20 tiles cost 1 gold a month.' },
+  gate: { name: 'Gate', cost: 3, cat: 'defense', desc: 'A gate in the wall', auto: true, does: 'A gate where the wall crosses a road. Townsfolk pass; raiders must break it.' },
   shrine: { name: 'Shrine-stone', cost: 180, cat: 'aether', desc: 'Draws aether from the ley', tier: 'Town', upkeep: 3, does: 'Draws aether from the ley and calms homes within 7 tiles.' },
   mshaft: { name: 'Mine shaft', cost: 110, cat: 'deep', deep: true, desc: 'Mines a seam beside it', jobs: 4, upkeep: 2, does: `Mines the gold or gem seam beside it: ${MINE.ore} gold a month from gold, ${MINE.gems} from gems, when fully worked.` },
   mhall: { name: 'Mushroom hall', cost: 90, cat: 'deep', deep: true, desc: 'Glowcaps feed the hold', jobs: 3, upkeep: 1, does: `Grows ${MUSHROOMS} glowcaps a month in every season, winter too.` },
@@ -68,7 +82,7 @@ export function def(race: Race | undefined, type: BuildingType | 'road', deep = 
   return n ? { ...BUILD[type], ...n } : BUILD[type];
 }
 
-export const BUILDABLE = (Object.keys(BUILD) as (BuildingType | 'road')[]).filter((k) => k !== 'keep' && !BUILD[k].found);
+export const BUILDABLE = (Object.keys(BUILD) as (BuildingType | 'road')[]).filter((k) => k !== 'keep' && !BUILD[k].found && !BUILD[k].auto);
 
 export const CATEGORIES: [Category, string, string][] = [
   ['village', 'star', 'Village'], ['roads', 'road', 'Roads'], ['homes', 'home', 'Homes'], ['food', 'food', 'Food'], ['markets', 'market', 'Markets'],

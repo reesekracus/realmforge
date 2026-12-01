@@ -5,15 +5,15 @@ import '@fontsource/cinzel/700.css';
 import '@fontsource/cormorant-garamond/500-italic.css';
 import './ui/style.css';
 import icons from './ui/icons.svg.html?raw';
-import { BUILD, CATEGORIES, Category, UPGRADE_COST, bedsOf, MINE, MUSHROOMS, TIERS, TRADE_FOOD, nextTier, tierOf, tierRank } from './game/catalog';
+import { BUILD, CATEGORIES, CLEAR_COST, Category, UPGRADE_COST, bedsOf, MINE, MUSHROOMS, TIERS, TRADE_FOOD, nextTier, tierOf, tierRank } from './game/catalog';
 import { BuildingType, openDoor, tileAt } from './game/map';
-import { FEAST, WARLORD, feastBlock, feastCost, holdFeast, homeNeeds, migrate, stepMonth, welcome } from './game/sim';
-import { FOES, HOUSE_NAMES, INFO, foeName, voice } from './game/peoples';
+import { FEAST, HUNT, ORCHARD_BEARS, roadToEdge, WARLORD, feastBlock, feastCost, holdFeast, homeNeeds, migrate, stepMonth, welcome } from './game/sim';
+import { FOES, HOUSE_NAMES, INFO, NOT_BUILT, foeName, voice } from './game/peoples';
 import { showRaceSelect, wearColours } from './race';
 import { REACH, coverage, fertility, inReach } from './game/reach';
 import { storyFor } from './game/stories';
 import {
-  Change, GameState, MonthReport, SEASONS, Tool, UndoStep, costAt, defOf, demolish, inDeep, mapOf, newGame, placeBuilding, placeRoad,
+  Change, GameState, MonthReport, SEASONS, Tool, UndoStep, costAt, defOf, demolish, inDeep, mapOf, newGame, placeBuilding, placeRoad, placeWall, countOf,
   rebuild, rebuildCost, refund, roadPath, season, undoLast, whyNot, year,
 } from './game/state';
 import { DANGER, LEVELS, RAIDS, Threat, ThreatEvent, ThreatKind, ThreatLevel, defenceAt, reportOf, sideOf, stepThreats } from './game/threats';
@@ -328,7 +328,7 @@ const isLocked = (k: Tool) => { const d = D(k); return !!d.tier && tierRank(tier
 function renderCards() {
   $$('[data-tab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
   const deep = inDeep(s);
-  const items = (Object.keys(BUILD) as Tool[]).filter((k) => k !== 'keep' && !BUILD[k].found && (deep ? k === 'road' || !!BUILD[k].deep : !BUILD[k].deep)
+  const items = (Object.keys(BUILD) as Tool[]).filter((k) => k !== 'keep' && !BUILD[k].found && !BUILD[k].auto && (k === 'road' || !NOT_BUILT[RACE].includes(k)) && (deep ? k === 'road' || !!BUILD[k].deep : !BUILD[k].deep)
     && (tab === 'village' ? k !== 'road' : D(k).cat === tab));
   $('#bcards').innerHTML = items.map((k) => {
     const d = D(k), locked = isLocked(k), poor = !locked && s.gold < d.cost;
@@ -369,18 +369,20 @@ function setTool(t: Tool | null) {
     if (!isBrowser()) openBuild(false);
     $<HTMLImageElement>('#pbImg').src = art(t);
     $('#pbName').textContent = `${D(t).name} · ${D(t).cost} gold`;
-    hint(t === 'road'
-      ? (isBrowser() ? 'Drag across the map to lay road.' : 'Drag your finger across the map to lay road.')
+    hint(dragged(t)
+      ? (isBrowser() ? `Drag across the map to ${t === 'road' ? 'lay road' : 'raise the wall'}.` : `Drag your finger across the map to ${t === 'road' ? 'lay road' : 'raise the wall'}.`)
       : (isBrowser() ? 'Click beside a road to build. Esc to stop.' : 'Tap the map where it should go.'));
     $<HTMLButtonElement>('#pbOk').disabled = true;
-    $('#pbOk').style.display = t === 'road' ? 'none' : '';
+    $('#pbOk').style.display = dragged(t) ? 'none' : '';
     $('#fab').innerHTML = ico('close', 'i l'); $('#buildL').textContent = 'Done';
   } else if (!isBrowser()) { openBuild(false); }
   if (isBrowser() || !$('#build').hidden) renderCards();
 }
 function hint(text: string, bad = false) { const h = $('#pbHint'); h.textContent = text; h.classList.toggle('bad', bad); }
 $('#pbCancel').onclick = () => setTool(null);
-$('#pbOk').onclick = () => { if (pending && tool && tool !== 'road') build(tool, pending.x, pending.y); };
+$('#pbOk').onclick = () => { if (pending && tool && !dragged(tool)) build(tool, pending.x, pending.y); };
+/** Tools laid by dragging a path: roads and walls. */
+function dragged(t: Tool | null): t is 'road' | 'wall' { return t === 'road' || t === 'wall'; }
 
 function setTag(t: typeof tag) { tag = t; placeTag(); }
 function placeTag() {
@@ -404,13 +406,15 @@ function preview(t: BuildingType, x: number, y: number) {
   return !why;
 }
 
-function roadMarks(a: { x: number; y: number }, b: { x: number; y: number }) {
+function roadMarks(a: { x: number; y: number }, b: { x: number; y: number }, kind: 'road' | 'wall' = 'road') {
   let gold = s.gold, n = 0, cost = 0, last = '';
   const marks: PathMark[] = [];
   for (const p of roadPath(a, b)) {
-    const why = whyNot(s, 'road', p.x, p.y);
-    if (why === 'Already a road' || why === 'Off the map') continue;
-    const c = costAt(s, 'road', p.x, p.y);
+    const g = tileAt(mapOf(s), p.x, p.y)?.g;
+    const k: Tool = kind === 'wall' && g === 'road' ? 'gate' : kind;
+    const why = whyNot(s, k, p.x, p.y);
+    if (why === 'Already a road' || why === 'Off the map' || (kind === 'wall' && why === 'Already built here')) continue;
+    const c = costAt(s, k, p.x, p.y) + (kind === 'wall' && g === 'forest' ? CLEAR_COST : 0);
     const ok = (!why || why === 'Not enough gold') && c <= gold;
     if (ok) { gold -= c; n++; cost += c; } else last = why || 'Not enough gold';
     marks.push({ ...p, ok });
@@ -419,14 +423,15 @@ function roadMarks(a: { x: number; y: number }, b: { x: number; y: number }) {
 }
 function showRoad() {
   if (!drag || !world) return;
-  const r = roadMarks(drag.a, drag.b);
+  const kind = tool === 'wall' ? 'wall' : 'road';
+  const r = roadMarks(drag.a, drag.b, kind);
   world.showPath(r.marks);
-  setTag(r.marks.length ? { ...drag.b, text: r.n ? `${r.n} road${r.n > 1 ? 's' : ''} · ${r.cost}` : r.last, bad: !r.n } : null);
+  setTag(r.marks.length ? { ...drag.b, text: r.n ? `${r.n} ${kind}${r.n > 1 ? 's' : ''} · ${r.cost}` : r.last, bad: !r.n } : null);
 }
 
 const toolHooks = {
   down(sx: number, sy: number) {
-    if (tool !== 'road') return false;
+    if (!dragged(tool)) return false;
     const t = world!.tileAtScreen(sx, sy);
     drag = { a: t, b: t }; showRoad();
     return true;
@@ -440,8 +445,15 @@ const toolHooks = {
   up() {
     if (!drag) return;
     const path = roadPath(drag.a, drag.b).filter((p) => tileAt(mapOf(s), p.x, p.y));
-    const r = roadMarks(drag.a, drag.b);
+    const kind = tool === 'wall' ? 'wall' : 'road';
+    const r = roadMarks(drag.a, drag.b, kind);
     drag = null; world!.clearMarks(); setTag(null);
+    if (kind === 'wall') {
+      const ch = placeWall(s, path, undo);
+      if (!ch) { toast(r.last || 'Nothing to build there'); return; }
+      changed(ch, `${ch.tiles.length} ${D('wall').name.toLowerCase()} raised`);
+      return;
+    }
     const ch = placeRoad(s, path, undo);
     if (!ch) { toast(r.last || 'Nothing to build there'); return; }
     changed(ch, inDeep(s) ? 'Tunnel dug' : ch.tiles.length > 1 ? `${ch.tiles.length} roads laid` : 'Road laid');
@@ -452,8 +464,8 @@ const toolHooks = {
   hover(sx: number, sy: number) {
     if (!tool || drag || !world) return;
     const t = world.tileAtScreen(sx, sy);
-    if (tool === 'road') {
-      const r = roadMarks(t, t);
+    if (dragged(tool)) {
+      const r = roadMarks(t, t, tool);
       world.showPath(r.marks);
       setTag(r.marks.length ? { ...t, text: r.n ? `${r.cost}` : r.last, bad: !r.n } : null);
     } else preview(tool, t.x, t.y);
@@ -656,6 +668,10 @@ function renderSheet() {
         ${row('Soil and fields', r.food.farms ? pct(r.food.soil) : 'none')}
         ${row('Mill bonus', r.food.millBonus ? `+${Math.round((r.food.millBonus / Math.max(1, r.food.farms)) * 100)}%` : 'none')}
         ${row(`${D('smithy').name} tools`, r.food.toolBonus ? `+${pct(r.food.toolBonus)}` : 'none')}
+        ${r.food.bakeBonus ? row(`${D('bakery').name} bonus`, `+${Math.round((r.food.bakeBonus / Math.max(1, r.food.farms)) * 100)}%`) : ''}
+        ${r.food.hunted || countOf(s, 'hunt') ? row(`Game from the ${D('hunt').name.toLowerCase()}s`, fmt(r.food.hunted ?? 0)) : ''}
+        ${r.food.fished || countOf(s, 'fishery') ? row(`Catch from the ${D('fishery').name.toLowerCase()}s`, fmt(r.food.fished ?? 0)) : ''}
+        ${countOf(s, 'orchard') ? row(`${D('orchard').name}s bearing`, fmt(r.food.fruit ?? 0)) : ''}
         ${s.deep ? row('Glowcaps from the mushroom halls', fmt(r.food.mushrooms ?? 0)) : ''}
         ${RACE === 'dwarves' ? row('Bought from lowland traders', `${fmt(r.food.bought ?? 0)} for ${fmt(r.gold.trade ?? 0)} gold`) : ''}
       </div>
@@ -736,6 +752,7 @@ function renderSheet() {
       body = `<div class="story"><img src="${house && lvl > 1 ? `art/${RACE}_b_cottage${lvl}.webp` : b.type === 'keep' && s.people >= 500 ? `art/${RACE}_b_keep${s.people >= 1500 ? 3 : 2}.webp` : art(b.type)}" alt=""><div>${st.people ? `<p class="fam" style="margin:0 0 4px">${st.people}</p>` : ''}<p class="hint" style="margin:0">${st.people && st.title !== d.name ? d.name + '. ' : ''}${d.does}</p></div></div>
         ${house ? homeLadder(b, lvl) : ''}
         ${b.type === 'green' ? feastButton() : ''}
+        ${workNote(b)}
         <div class="lines">${st.lines.map((l) => `<p>${l}</p>`).join('')}</div>
         <dl class="kv">
           ${b.type === 'mshaft' ? `<dt>Mines</dt><dd>${(() => { const sm = m.buildings.find((o) => (o.type === 'ore' || o.type === 'gems') && Math.abs(o.x - b.x) + Math.abs(o.y - b.y) === 1); return sm ? `${D(sm.type).name.toLowerCase()}, ${MINE[sm.type as 'ore' | 'gems']} gold a month` : 'nothing: no seam beside it'; })()}</dd>` : ''}
@@ -929,7 +946,8 @@ function goldRows(r: MonthReport) {
     + (g.upgrades ? row(`Homes growing (${r.grew})`, signed(-g.upgrades), 'dn') : '')
     + row('Building upkeep', signed(-g.upkeep), cls(-g.upkeep))
     + (g.wages ? row(RACE === 'orcs' ? 'Feeding the warchief’s guard' : RACE === 'dwarves' ? 'Wages: lamplighters, carters, scribes' : 'Wages: clerks, carters, lamplighters', signed(-g.wages), 'dn') : '')
-    + row('Road repairs', signed(-g.roads), cls(-g.roads))
+    + row(countOf(s, 'wall') + countOf(s, 'gate') ? `Road and ${D('wall').name.toLowerCase()} repairs` : 'Road repairs', signed(-g.roads), cls(-g.roads))
+    + (g.caravans ? row(`Caravans at the ${D('post').name.toLowerCase()}s`, signed(g.caravans), cls(g.caravans)) : '')
     + (g.firewood ? row('Winter firewood', signed(-g.firewood), 'dn') : '')
     + row('Each month', signed(g.net), 'tot');
 }
@@ -1202,6 +1220,22 @@ function homeLadder(b: { x: number; y: number }, lvl: number) {
     <ul class="needs">${needs.map(([k, ok]) => `<li class="${ok ? 'ok' : ''}">${ico(ok ? 'check' : 'close', 'i s')}${k === 'town' ? label[k] : `${label[k]} in reach`}</li>`).join('')}</ul>
     <p class="hint" style="margin:4px 0 0">Room for ${[6, 9, 12][next - 1]}, and more tithe. It grows by itself for ${UPGRADE_COST[next]} gold once the town is full and content.</p></div>`;
 }
+/** How a food, craft or trade building is doing where it stands. */
+function workNote(b: { type: BuildingType; x: number; y: number; at?: number }) {
+  const m = s.map, say = (t: string, ok = true) => `<p class="hint" style="margin:0;color:${ok ? 'var(--goodL)' : 'var(--dangerL)'}">${t}</p>`;
+  if (b.type === 'orchard') {
+    const left = ORCHARD_BEARS - (s.month - (b.at ?? -ORCHARD_BEARS));
+    return left > 0 ? say(`Still young: bears fruit in ${left} month${left > 1 ? 's' : ''}.`, false) : say('Bearing fruit every summer and autumn.');
+  }
+  if (b.type === 'post') return roadToEdge(m, b) ? say('Its road runs to the edge of the map: caravans are coming.') : say('No road runs from here to the edge of the map, so no caravans come.', false);
+  if (b.type === 'bakery') return m.buildings.some((o) => o.type === 'mill' && !o.ruin && Math.max(Math.abs(o.x - b.x), Math.abs(o.y - b.y)) <= 2) ? say(`Beside a ${D('mill').name.toLowerCase()}: its farms feed 15% more.`) : say(`No ${D('mill').name.toLowerCase()} within 2 tiles, so it only lifts the mood.`, false);
+  if (b.type === 'hunt') {
+    let k = 0; for (let y = b.y - 4; y <= b.y + 4; y++) for (let x = b.x - 4; x <= b.x + 4; x++) { const t = tileAt(m, x, y); if (t && t.g === 'forest' && (x - b.x) ** 2 + (y - b.y) ** 2 <= 16.5) k++; }
+    const share = Math.min(1, k / 16);
+    return say(`${k} forest tiles in reach: about ${Math.round(HUNT * share)} food a month.`, share >= 0.5);
+  }
+  return '';
+}
 /** The green's sheet: hold a feast once a year. */
 function feastButton() {
   const why = feastBlock(s);
@@ -1296,6 +1330,8 @@ crier(loaded.resumed ? `Welcome back to ${CITY}.` : `Welcome to ${CITY}. Drag to
 (window as unknown as { realmforge: unknown }).realmforge = {
   get world() { return world; }, state: s, undo, month, setTool, build, whyNot: (t: Tool, x: number, y: number) => whyNot(s, t, x, y),
   setLayer, summonWarlord, newcomers, changed,
+  /** Raises a wall along a path, as the drag tool does. */
+  wall(path: { x: number; y: number }[]) { const ch = placeWall(s, path, undo); if (ch) changed(ch, null); return ch?.tiles.length ?? 0; },
   /** Brings a threat on now (for tests): warned this month, strikes next month. */
   threaten(kind: ThreatKind, size = 12) {
     const ts = threats(), m = s.map;

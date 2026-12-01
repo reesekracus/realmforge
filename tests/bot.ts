@@ -67,7 +67,7 @@ export function play(s: GameState, undo: UndoStep[]) {
   const winterNeed = r.food.eaten * 1.15;
   const grows = r.food.farms * 30 * r.food.soil * 0.85;
   const short = grows + (r.food.mushrooms ?? 0) + (r.food.bought ?? 0) < winterNeed || (s.month > 36 && s.month % 12 < 9 && s.stores < r.food.eaten * 2);
-  for (let k = 0; short && k < 3; k++) if (!(s.deep && deep('mhall'))) build('farm');
+  for (let k = 0; short && k < 3; k++) if (!(s.deep && deep('mhall'))) build(k === 1 && s.race !== 'orcs' ? 'hunt' : k === 2 && tierOf(s.people) !== 'Hamlet' ? 'fishery' : 'farm') || build('farm');
   if (s.deep && s.gold < 600 && s.month % 6 === 0) deep('mshaft');
   if (r.demand.homes > 35) { build('cottage'); build('cottage'); }
   if (r.demand.markets > 50) build('market');
@@ -95,6 +95,17 @@ export function play(s: GameState, undo: UndoStep[]) {
   want('healer', 400, 'Village', 200);
   want('inn', 400, 'Village', 220);
   want('school', 600, 'Town', 260);
+  // Food, crafts and trade as the town grows.
+  if (s.race !== 'elves' && has('timber') < Math.ceil(s.people / 500) && s.gold > 150) build('timber');
+  want('orchard', 300, 'Village', 200);
+  want('quarry', 800, 'Town', 300);
+  want('post', 400, 'Town', 400);
+  if (s.race !== 'orcs') want('barracks', 1500, 'City', 600);
+  for (const ml of s.map.buildings.filter((b) => b.type === 'mill' && !b.ruin)) {
+    if (s.gold < 160 || s.map.buildings.some((o) => o.type === 'bakery' && Math.max(Math.abs(o.x - ml.x), Math.abs(o.y - ml.y)) <= 2)) continue;
+    let done = false;
+    for (let dy = -2; dy <= 2 && !done; dy++) for (let dx = -2; dx <= 2 && !done; dx++) if (!whyNot(s, 'bakery', ml.x + dx, ml.y + dy)) done = !!placeBuilding(s, 'bakery', ml.x + dx, ml.y + dy, undo);
+  }
   if (s.feasted === undefined || s.month - s.feasted >= 12) { if (s.mood < 55 && s.gold > s.people * 3) holdFeast(s); }
 }
 
