@@ -451,14 +451,19 @@ function roadMarks(a: { x: number; y: number }, b: { x: number; y: number }, kin
   let gold = s.gold, n = 0, nb = 0, cost = 0, last = '';
   const marks: PathMark[] = [];
   const path = roadPath(a, b), br = kind === 'road' && !inDeep(s) ? bridgesOn(s.map, path) : null;
-  for (const p of path) {
-    const g = tileAt(mapOf(s), p.x, p.y)?.g, bi = p.y * s.map.size + p.x;
-    // Across the river a road becomes a bridge: dearer, and only straight from bank to bank.
+  const wet = (p?: { x: number; y: number }) => !!p && tileAt(mapOf(s), p.x, p.y)?.g === 'water';
+  let spanOk = false; // whether the bridge span being walked can be built whole
+  for (let pi = 0; pi < path.length; pi++) {
+    const p = path[pi], g = tileAt(mapOf(s), p.x, p.y)?.g, bi = p.y * s.map.size + p.x;
+    // Across the river a road becomes a bridge: dearer, only straight from bank to bank, and built whole or not at all.
     if (br && g === 'water') {
       const bwhy = br.why.get(bi) ?? '';
-      const okB = !bwhy && BRIDGE_COST <= gold;
-      if (okB) { gold -= BRIDGE_COST; n++; nb++; cost += BRIDGE_COST; } else last = bwhy || 'Not enough gold';
-      marks.push({ ...p, ok: okB });
+      if (!wet(path[pi - 1])) {
+        let len = 1; while (wet(path[pi + len])) len++;
+        spanOk = !bwhy && len * BRIDGE_COST <= gold;
+        if (spanOk) { gold -= len * BRIDGE_COST; n += len; nb += len; cost += len * BRIDGE_COST; } else last = bwhy || 'Not enough gold for the whole bridge';
+      }
+      marks.push({ ...p, ok: spanOk });
       continue;
     }
     const k: Tool = kind === 'wall' && g === 'road' ? 'gate' : kind;
