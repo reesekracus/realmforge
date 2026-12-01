@@ -7,6 +7,8 @@ import { Fire, Life } from './life';
 import { FOLK, FolkKind, RAID, Walkers } from './walkers';
 import type { Threat } from '../game/threats';
 import { seasonTrees } from './seasonart';
+import { NOT_BUILT } from '../game/peoples';
+import type { Race } from '../game/races';
 
 const ART = 'art/';
 
@@ -187,7 +189,8 @@ export class WorldView {
       this.ruinTex = ruin;
       this.walkers = new Walkers(this.objects, { folk: Object.fromEntries(FOLK.map((k, i) => [k, folk[i]])) as Record<FolkKind, Texture>, wolves, band, camp, shadow: this.shadow, scale: ({ humans: 1, elves: 1.08, dwarves: 0.8, orcs: 1.04 } as Record<string, number>)[race] ?? 1 });
     }
-    const rest = (Object.keys(WIDTH) as BuildingType[]).filter((t) => !this.bt[t] && (deep ? !!DEEP_ART[t] : !DEEP_ART[t]));
+    const never = NOT_BUILT[race as Race] ?? [];
+    const rest = (Object.keys(WIDTH) as BuildingType[]).filter((t) => !this.bt[t] && !never.includes(t) && (deep ? !!DEEP_ART[t] : !DEEP_ART[t]));
     Promise.all(rest.map(loadB)).then(() => (this.dirty = true)).catch((e) => console.error(e));
 
     for (let i = 0; i < map.tiles.length; i++) this.syncTrees(i);

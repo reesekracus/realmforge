@@ -1330,6 +1330,8 @@ crier(loaded.resumed ? `Welcome back to ${CITY}.` : `Welcome to ${CITY}. Drag to
 (window as unknown as { realmforge: unknown }).realmforge = {
   get world() { return world; }, state: s, undo, month, setTool, build, whyNot: (t: Tool, x: number, y: number) => whyNot(s, t, x, y),
   setLayer, summonWarlord, newcomers, changed,
+  /** Raises a wall along a path, as the drag tool does. */
+  wall(path: { x: number; y: number }[]) { const ch = placeWall(s, path, undo); if (ch) changed(ch, null); return ch?.tiles.length ?? 0; },
   /** Brings a threat on now (for tests): warned this month, strikes next month. */
   threaten(kind: ThreatKind, size = 12) {
     const ts = threats(), m = s.map;
