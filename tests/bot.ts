@@ -1,5 +1,5 @@
 import { tierOf } from '../src/game/catalog';
-import { welcome } from '../src/game/sim';
+import { holdFeast, welcome } from '../src/game/sim';
 import { BuildingType } from '../src/game/map';
 import { GameState, demolish, placeBuilding, placeRoad, rebuild, rebuildCost, UndoStep, whyNot } from '../src/game/state';
 
@@ -60,8 +60,10 @@ export function play(s: GameState, undo: UndoStep[]) {
     } finally { s.layer = 'surface'; }
   };
   for (const b of s.map.buildings) if (b.ruin && s.gold > rebuildCost(b.type) + 100) rebuild(s, b.x, b.y, undo);
-  // The Steward's advice: with full coffers, ease the tithe.
-  if (s.race !== 'orcs' && s.gold > 1500 && s.tithe > 6) s.tithe--;
+    // A well-run treasury holds one to two years of running costs: ease the tithe above that, raise it below.
+  const costs = r.gold.upkeep + (r.gold.wages ?? 0) + r.gold.roads + r.gold.firewood;
+  if (s.gold > Math.max(800, costs * 24) && s.tithe > 0) s.tithe--;
+  else if (s.gold < Math.max(300, costs * 12) && s.tithe < 14) s.tithe++;
   const winterNeed = r.food.eaten * 1.15;
   const grows = r.food.farms * 30 * r.food.soil * 0.85;
   const short = grows + (r.food.mushrooms ?? 0) + (r.food.bought ?? 0) < winterNeed || (s.month > 36 && s.month % 12 < 9 && s.stores < r.food.eaten * 2);
@@ -72,5 +74,27 @@ export function play(s: GameState, undo: UndoStep[]) {
   if (tierOf(s.people) !== 'Hamlet' && (r.reach.safety < 0.8 || s.people > s.map.buildings.filter((b) => b.type === 'watch').length * 150)) build('watch');
   if (r.demand.workshops > 50) build(s.map.buildings.some((b) => b.type === 'smithy') && s.gold > 300 ? 'mill' : 'smithy');
   if (tierOf(s.people) === 'Town' && !s.map.buildings.some((b) => b.type === 'chapel')) build('chapel');
+  // The services: a well for every street, then a green, healers, inns, schools and granaries as the town grows.
+  const has = (t: BuildingType) => s.map.buildings.filter((b) => b.type === t && !b.ruin).length;
+  const homes = s.map.buildings.filter((b) => b.type === 'cottage' && !b.ruin);
+  const dry = homes.filter((h) => !s.map.buildings.some((w) => w.type === 'well' && (w.x - h.x) ** 2 + (w.y - h.y) ** 2 <= 25.5));
+  if (dry.length >= 2 && s.gold > 60) {
+    const h = dry[0];
+    let best: [number, number, number] | null = null;
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      if (whyNot(s, 'well', h.x + dx, h.y + dy)) continue;
+      const k = dry.filter((o) => (o.x - h.x - dx) ** 2 + (o.y - h.y - dy) ** 2 <= 25.5).length;
+      if (!best || k > best[2]) best = [h.x + dx, h.y + dy, k];
+    }
+    if (best) placeBuilding(s, 'well', best[0], best[1], undo);
+  }
+  const tier = tierOf(s.people), past = (t: string) => ['Hamlet', 'Village', 'Town', 'City', 'Free City'].indexOf(tier) >= ['Hamlet', 'Village', 'Town', 'City', 'Free City'].indexOf(t);
+  const want = (t: BuildingType, per: number, from: string, spare: number) => { if (past(from) && has(t) < Math.ceil(s.people / per) && s.gold > spare) build(t); };
+  want('green', 250, 'Hamlet', 80);
+  want('granary', 500, 'Village', 200);
+  want('healer', 400, 'Village', 200);
+  want('inn', 400, 'Village', 220);
+  want('school', 600, 'Town', 260);
+  if (s.feasted === undefined || s.month - s.feasted >= 12) { if (s.mood < 55 && s.gold > s.people * 3) holdFeast(s); }
 }
 

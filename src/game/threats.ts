@@ -79,7 +79,7 @@ export interface ThreatEvent { type: 'omen' | 'strike' | 'over'; threat: Threat;
 
 /** What the danger card says the first time each threat appears. */
 export const DANGER: Record<ThreatKind, { name: string; what: string; when: string; helps: string }> = {
-  fire: { name: 'fire', what: 'Thatch roofs catch from a spark and fire jumps between close-packed homes.', when: 'Most often in the dry summer, and near the smithy.', helps: 'A Watch house within reach puts fires out before they spread. Burned homes can be rebuilt.' },
+  fire: { name: 'fire', what: 'Thatch roofs catch from a spark and fire jumps between close-packed homes.', when: 'Most often in the dry summer, and near the smithy.', helps: 'A Watch house within reach puts fires out. A well nearby makes fires rarer and stops them spreading. Burned homes can be rebuilt.' },
   flood: { name: 'floods', what: 'Snowmelt swells the river in early spring and drowns the low fields and banks.', when: 'Warned in late winter; the water rises in the first month of spring.', helps: 'Build homes a tile back from the river, and keep the granary full going into spring.' },
   winter: { name: 'a hard winter', what: 'A long, bitter winter: three times the firewood, and the old suffer.', when: 'Warned in autumn, lasting the three winter months.', helps: 'Fill the granary and keep gold for firewood. A chapel keeps spirits up.' },
   wolves: { name: 'wolves', what: 'A hungry pack comes out of the forest after the farm animals.', when: 'Most often in winter. You will hear them before they come.', helps: 'Watch houses within reach of the farms drive them off.' },
@@ -184,10 +184,14 @@ export function stepThreats(s: GameState): ThreatEvent[] {
     // Fire: dry summers and the smithy's sparks.
     if (M >= 8 && homes.length >= 8 && !busy('fire') && rested('fire', 8)) {
       const smithies = live(m).filter((b) => b.type === 'smithy');
-      const p = (0.03 + (sn === 1 ? 0.04 : 0) + (smithies.length ? 0.015 : 0)) * L.nature;
+      // Wells: buckets close at hand stop most sparks from catching.
+      const wells = live(m).filter((b) => b.type === 'well');
+      const wet = (b: { x: number; y: number }) => wells.some((w) => inReach('well', w.x, w.y, b.x, b.y));
+      const dry = homes.filter((b) => !wet(b)).length / homes.length;
+      const p = (0.03 + (sn === 1 ? 0.04 : 0) + (smithies.length ? 0.015 : 0)) * L.nature * (0.4 + 0.6 * dry);
       if (roll(11, p)) {
         // Thatch nearest the smithy, or any crowded street.
-        const scored = homes.map((b) => ({ b, k: crowd(m, b) * 2 + (smithies.some((f) => Math.hypot(f.x - b.x, f.y - b.y) <= 3) ? 3 : 0) + draw(m.seed, M, 12 + b.x * 31 + b.y) }));
+        const scored = homes.map((b) => ({ b, k: crowd(m, b) * 2 - (wet(b) ? 4 : 0) + (smithies.some((f) => Math.hypot(f.x - b.x, f.y - b.y) <= 3) ? 3 : 0) + draw(m.seed, M, 12 + b.x * 31 + b.y) }));
         scored.sort((a, b) => b.k - a.k);
         const b = scored[0].b;
         add({ kind: 'fire', strike: M + 1, span: 1, x: b.x, y: b.y, size: 1 });
@@ -286,6 +290,12 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
       r.outcome = 'driven'; r.gold = 10; r.wounded = 1;
       r.helped.push('The Watch’s bucket line');
       r.advice = 'The Watch put it out before it spread. Keep a Watch house near every street of thatch.';
+    } else if (target && live(m).some((w) => w.type === 'well' && inReach('well', w.x, w.y, target.x, target.y))) {
+      r.outcome = 'held'; r.gold = 10; r.wounded = 1;
+      r.burned = [[target.x, target.y]];
+      const w = def(s.race, 'well').name.toLowerCase();
+      r.helped.push(`A ${w} close by: the neighbours’ bucket line`);
+      r.advice = `The ${w} stopped it spreading, but one home burned. A Watch house nearby would have saved it.`;
     } else {
       r.outcome = 'lost';
       const near = live(m).filter((o) => o !== target && isHome(o) && Math.hypot(o.x - t.x, o.y - t.y) <= 1.5).slice(0, 2);
@@ -303,6 +313,7 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
     const fields = tiles.filter((i) => m.tiles[i].g === 'field').length;
     const soaked = live(m).filter((b) => set.has(b.y * m.size + b.x) && b.type !== 'mill').length;
     r.food = fields * 20; r.gold = soaked * 12;
+    if (fields && granary(m)) { r.food = Math.round(r.food / 2); r.helped.push('Grain kept dry in the granary'); }
     r.outcome = fields + soaked ? 'held' : 'driven';
     r.helped.push(soaked ? 'Homes built back from the river stayed dry' : 'Every home stood back from the river');
     r.advice = fields ? 'The low fields lost their seed. Plant farms a little back from the banks, and fill the granary before spring.' : 'The river spread over empty banks and did no harm.';
@@ -312,6 +323,7 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
     r.outcome = 'held';
     r.helped.push(s.stores >= s.people * 3 ? 'A full granary' : 'What the granary held');
     if (live(m).some((b) => b.type === 'chapel')) r.helped.push('The chapel kept spirits up');
+    if (live(m).some((b) => b.type === 'healer')) r.helped.push('The healers sat up with the old');
     r.advice = 'Winter is behind us. Keep three months of food in the granary each autumn.';
     return r;
   }
@@ -331,7 +343,8 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
     const miss = 1 - ratio;
     r.outcome = ratio >= 0.5 ? 'held' : 'lost';
     r.gold = Math.min(Math.max(0, s.gold), Math.round(t.size * loot * miss));
-    r.food = Math.min(s.stores, Math.round(t.size * eat * miss));
+    r.food = Math.min(s.stores, Math.round(t.size * eat * miss * (granary(m) ? 0.5 : 1)));
+    if (r.food && granary(m)) r.helped.push('The granary’s doors held');
     r.wounded = Math.round(t.size * 0.2);
     r.lost = t.kind === 'wolves' ? (r.outcome === 'lost' && draw(seed, M, 33) < 0.5 ? 1 : 0) : Math.round(t.size * 0.1 * miss);
     if (r.outcome === 'lost' && t.kind !== 'wolves') {
@@ -344,6 +357,8 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
   }
   return r;
 }
+
+const granary = (m: GameMap) => live(m).some((b) => b.type === 'granary');
 
 /** The damage lands as the month ends. */
 function apply(s: GameState, t: Threat) {

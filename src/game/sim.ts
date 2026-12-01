@@ -1,4 +1,4 @@
-import { BUILD, MINE, MUSHROOMS, TRADE_FOOD, TRADE_PRICE } from './catalog';
+import { BUILD, LEVEL_TITHE, MINE, MUSHROOMS, TRADE_FOOD, TRADE_PRICE, UPGRADE_COST, bedsOf, tierOf, tierRank } from './catalog';
 import { coverage, farmYield } from './reach';
 import { GameState, MonthReport, season } from './state';
 import { hardWinter, newThreats } from './threats';
@@ -18,7 +18,23 @@ import { GameMap, tileAt } from './map';
 export const SEASON_HARVEST = [0.9, 1.1, 1.4, 0];
 const FOOD_PER_FARM = 30;
 const MARKET_SERVES = 40;
+/** Fees from each shopper a month. */
+export const FEE = 0.2;
+/**
+ * Wages for the people who keep a town running (clerks, carters, lamplighters, gravediggers), per head.
+ * A big town needs more of them for every family, so the cost per head grows with the square root of the size.
+ */
+export const WAGE = 0.2;
+export const wagesFor = (people: number) => Math.round(people * WAGE * Math.sqrt(people / 1000));
 const WATCH_GUARDS = 150;
+/** Each granary holds this much more food. */
+export const GRANARY_HOLDS = 400;
+/** An inn's travellers: it fills its beds from up to this many townsfolk's worth of custom. */
+const INN_SERVES = 300;
+/** A feast on the green: how long its cheer lasts, how often one can be held, what it lifts mood by, and gold per head. */
+export const FEAST = { months: 3, every: 12, mood: 8, perHead: 1 };
+/** Homes that can grow in one month. */
+const UPGRADES_A_MONTH = 2;
 
 /** Brings an older save up to date. */
 export function migrate(s: GameState) {
@@ -39,7 +55,10 @@ export function stepMonth(s: GameState): MonthReport {
   const count = (t: string) => bs.filter((b) => b.type === t).length;
   // The Deep's halls and shafts employ and cost like any building.
   const deepB = s.deep?.buildings.filter((b) => !BUILD[b.type].found) ?? [];
-  const homes = bs.reduce((k, b) => k + (BUILD[b.type].homes ?? 0), 0);
+  // Homes grow to level 2 with a well and a market in reach, and to level 3 in a town with faith, an inn and a school too.
+  // Growing costs gold; a home that loses its services slips back a level.
+  const upgrades = growHomes(s, bs);
+  const homes = bs.reduce((k, b) => k + bedsOf(b), 0);
   const jobs = [...bs, ...deepB].reduce((k, b) => k + (BUILD[b.type].jobs ?? 0), 0);
   const kin = s.kin ?? {};
   const R = rules(s), race = raceOf(s), orcs = race === 'orcs';
@@ -56,10 +75,13 @@ export function stepMonth(s: GameState): MonthReport {
   const farmsList = bs.filter((b) => b.type === 'farm');
   const farms = farmsList.length, mills = count('mill'), smithies = count('smithy');
   const soil = farms ? farmsList.reduce((k, b) => k + farmYield(m, b.x, b.y), 0) / farms : 1;
-  const millBonus = Math.min(farms, mills * 4) * 0.25;
+  // Schools train apprentices: a smithy or mill in a school's reach helps the farms half again as much.
+  const schooled = count('school') ? coverage(m, 'school') : null;
+  const taught = (t: string) => { const l = bs.filter((b) => b.type === t); return l.length && schooled ? l.filter((b) => schooled[b.y * n + b.x]).length / l.length : 0; };
+  const millBonus = Math.min(farms, mills * 4) * 0.25 * (1 + 0.5 * taught('mill'));
   // Dwarf smiths who settled here sharpen everyone's tools.
   const dwarfSmiths = race !== 'dwarves' && kin.dwarves ? Math.min(0.15, kin.dwarves / 100) : 0;
-  const toolBonus = (smithies ? 0.1 : 0) + (smithies ? dwarfSmiths : 0);
+  const toolBonus = (smithies ? 0.1 * (1 + 0.5 * taught('smithy')) : 0) + (smithies ? dwarfSmiths : 0);
   const harvest = FOOD_PER_FARM * staffing * SEASON_HARVEST[sn];
   // Glowcaps grow in the dark whatever the season.
   const mushrooms = Math.round(deepB.filter((b) => b.type === 'mhall').length * MUSHROOMS * staffing);
@@ -71,27 +93,33 @@ export function stepMonth(s: GameState): MonthReport {
   const grown = fieldFood + mushrooms + bought;
   const available = s.stores + grown;
   const fed = eaten ? Math.min(1, available / eaten) : 1;
-  s.stores = Math.max(0, Math.min(available - eaten, Math.max(300, eaten * 8)));
+  s.stores = Math.max(0, Math.min(available - eaten, storeCap(s, eaten)));
 
   // Reach: how many beds lie within reach of a market, the Watch, and a place of faith.
-  const homesList = bs.filter((b) => BUILD[b.type].homes);
-  const bedsIn = (cov: Uint8Array) => (homes ? homesList.reduce((k, b) => k + (cov[b.y * n + b.x] ? BUILD[b.type].homes! : 0), 0) / homes : 0);
+  const homesList = bs.filter((b) => bedsOf(b));
+  const bedsIn = (cov: Uint8Array) => (homes ? homesList.reduce((k, b) => k + (cov[b.y * n + b.x] ? bedsOf(b) : 0), 0) / homes : 0);
   const reach = { trade: bedsIn(coverage(m, 'market')), safety: bedsIn(coverage(m, 'watch')), faith: bedsIn(coverage(m, 'chapel', 'shrine')) };
 
   // Gold.
-  const tithe = Math.round(s.people * s.tithe * 0.035);
+  // Richer homes pay more tithe per head.
+  const wealth = homes ? homesList.reduce((k, b) => k + bedsOf(b) * LEVEL_TITHE[(b.lvl ?? 1) - 1], 0) / homes : 1;
+  const tithe = Math.round(s.people * s.tithe * 0.035 * wealth);
   const markets = count('market');
   const shoppers = Math.min(markets * MARKET_SERVES, s.people * reach.trade);
   // Human traders who settled here bring custom from other realms.
   const traders = race !== 'humans' && kin.humans ? 1 + Math.min(0.2, kin.humans / 100) : 1;
-  const fees = Math.round(shoppers * 0.25 * staffing * (sn === 1 ? 1.15 : 1) * traders);
+  const fees = Math.round(shoppers * FEE * staffing * (sn === 1 ? 1.15 : 1) * traders);
   const upkeep = [...bs, ...deepB].reduce((k, b) => k + (BUILD[b.type].upkeep ?? 0), 0);
   const roadTiles = m.tiles.reduce((k, t) => k + (t.g === 'road' ? 1 : 0), 0);
   const roads = Math.round(roadTiles / 25);
   const firewood = sn === 3 ? Math.ceil(homesList.length / 8) * (hard ? 3 : 1) : 0;
   const mines = s.deep ? Math.round(mineGold(s.deep) * staffing) : 0;
   const trade = bought * TRADE_PRICE;
-  const net = tithe + fees + mines - upkeep - roads - firewood - trade;
+  // Travellers pay for beds and ale at the inns. Orcs' pits take captives, not guests.
+  const inns = count('inn');
+  const travellers = orcs || !inns ? 0 : Math.round((Math.min(s.people, inns * INN_SERVES) / 15) * staffing);
+  const wages = wagesFor(s.people);
+  const net = tithe + fees + mines + travellers - upkeep - wages - roads - firewood - trade - upgrades.cost;
   s.gold += net;
 
   // Mood (Fear, for orcs): what the people are content or uneasy about. Each race cares about different things.
@@ -109,7 +137,9 @@ export function stepMonth(s: GameState): MonthReport {
       for (let x = Math.max(0, b.x - r); x <= Math.min(n - 1, b.x + r); x++) if ((x - b.x) ** 2 + (y - b.y) ** 2 <= r * r + 0.5 && test(y * n + x)) return true;
     return false;
   };
-  const shareOfBeds = (test: (b: { x: number; y: number }) => boolean) => (homes ? homesList.reduce((k, b) => k + (test(b) ? BUILD[b.type].homes! : 0), 0) / homes : 0);
+  const shareOfBeds = (test: (b: { x: number; y: number; type: string }) => boolean) => (homes ? homesList.reduce((k, b) => k + (test(b) ? bedsOf(b) : 0), 0) / homes : 0);
+  const greens = count('green') ? bedsIn(coverage(m, 'green')) : 0;
+  const feasting = (s.feast ?? -1) > s.month;
   const done = (s.threats?.list ?? []).filter((t) => t.stage === 'done' && t.result && ['wolves', 'bandits', 'raiders'].includes(t.kind));
   if (orcs) {
     mood.push(['Under the warchief’s whip', 40]);
@@ -125,6 +155,8 @@ export function stepMonth(s: GameState): MonthReport {
     if (won) mood.push(['Plunder from a won fight', 8]);
     if (idle / Math.max(1, workers) > 0.25 && workers > 8) mood.push(['Idle hands make trouble', -Math.round((idle / workers) * 16)]);
     if (s.people > homes) mood.push(['Crowded pits', -10]);
+    if (greens) mood.push(['Blood in the fighting ring', Math.round(greens * 6)]);
+    if (feasting) mood.push(['A great gorging', FEAST.mood]);
     if (sn === 1) mood.push(['The summer sun', -6]);
     if (sn === 3) mood.push(hard ? ['A hard winter', R.winterMood * 3] : ['Winter cold', R.winterMood]);
   } else {
@@ -140,6 +172,13 @@ export function stepMonth(s: GameState): MonthReport {
     if (sn === 3) mood.push(hard ? ['A hard winter', R.winterMood * 3] : ['Winter cold', R.winterMood]);
     if (ruins) mood.push([`Burned ruins (${ruins})`, -Math.min(race === 'dwarves' ? 16 : 8, ruins * (race === 'dwarves' ? 4 : 2))]);
     if (sn === 2 && fed >= 1) mood.push(['Harvest festival', 4]);
+    if (greens) mood.push([race === 'elves' ? 'Songs in the glade' : race === 'dwarves' ? 'Ale and games in the yard' : 'Games on the green', Math.round(greens * 6)]);
+    if (feasting) mood.push(['The feast', FEAST.mood]);
+    if (race === 'dwarves' && inns) {
+      // Dwarves love their brewhalls, until too many of them start the brawls.
+      mood.push(['A brewhall close by', Math.round(bedsIn(coverage(m, 'inn')) * 8)]);
+      if (inns > Math.max(1, s.people / 150)) mood.push(['Brawls at the brewhalls', -6]);
+    }
     // Folk of other races: gifts, and old frictions.
     if (kin.elves && race !== 'elves') mood.push(['Elven songs in the evenings', Math.min(4, 1 + Math.floor(kin.elves / 8))]);
     const friction = FRICTION[race];
@@ -179,13 +218,15 @@ export function stepMonth(s: GameState): MonthReport {
   const grownUp = Math.min(s.kids, roundish(s.kids / R.childhood, 2));
   const aged = Math.min(adults, roundish(adults * R.ageing, 3));
   const hunger = (1 - fed) * R.hunger;
+  // Healers save one in five who would have died in homes within reach, and half the cold deaths of a hard winter.
+  const healed = count('healer') ? bedsIn(coverage(m, 'healer')) : 0, heal = 1 - 0.2 * healed;
   // Orcs turn on each other when Fear runs low.
   const fight = orcs && spirit0 < INFIGHTING ? 0.02 : R.adultDeath;
-  const dK = Math.min(s.kids, roundish(s.kids * (R.kidDeath + hunger), 4));
-  const dA = Math.min(adults, roundish(adults * (fight + hunger), 5));
-  const winterK = sn === 3 ? R.elderWinter * (hard ? 2 : 1) : 1;
-  const dE = Math.min(s.elders, roundish(s.elders * (R.elderDeath * winterK + hunger), 6));
-  const cold = hard ? Math.min(dE, Math.round(s.elders * R.elderDeath * R.elderWinter)) : 0;
+  const dK = Math.min(s.kids, roundish(s.kids * (R.kidDeath * heal + hunger), 4));
+  const dA = Math.min(adults, roundish(adults * (fight * heal + hunger), 5));
+  const winterK = sn === 3 ? R.elderWinter * (hard ? 2 - 0.5 * healed : 1) : 1;
+  const dE = Math.min(s.elders, roundish(s.elders * (R.elderDeath * winterK * heal + hunger), 6));
+  const cold = hard ? Math.min(dE, Math.round(s.elders * R.elderDeath * R.elderWinter * (1 - 0.5 * healed))) : 0;
   const deaths = dK + dA + dE;
   // Leaving: humans and dwarves move away when unhappy; elves sail West, a few each year whatever happens. Orcs never leave.
   const unhappy = s.mood < R.leave.below ? s.people * R.leave.rate : 0;
@@ -204,8 +245,8 @@ export function stepMonth(s: GameState): MonthReport {
   let taken = 0, escaped = 0, revolt: [number, number] | null = null;
   if (orcs) {
     const posts = count('watch') + count('tower');
-    // The pens hold at most four captives for every ten orcs, and only a fed horde goes raiding.
-    taken = posts && fed >= 1 && captives < s.people * 0.4 ? roundish(s.people * 0.006, 9) : 0;
+    // The pens hold one captive for every four orcs, and twenty more for each captive pit. Only a fed horde goes raiding.
+    taken = posts && fed >= 1 && captives < captiveCap(s) ? roundish(s.people * 0.006, 9) : 0;
     // Low Fear lets them slip away; a starving horde stops feeding its pens, and captives die or flee.
     // Terror drives the captives to revolt and break out.
     escaped = roundish(captives * ((spirit0 < INFIGHTING ? 0.03 : 0) + (spirit0 > TERROR ? 0.08 : 0) + (fed < 1 ? (1 - fed) * 0.15 : 0)), 10);
@@ -238,12 +279,75 @@ export function stepMonth(s: GameState): MonthReport {
   const report: MonthReport = {
     homes, workers, jobs, staffing,
     food: { grown, eaten, fed, farms, soil, millBonus, toolBonus, season: sn, ...(mushrooms ? { mushrooms } : {}), ...(tradeHalls ? { bought } : {}) },
-    gold: { tithe, fees, upkeep, roads, firewood, net, ...(s.deep ? { mines } : {}), ...(tradeHalls ? { trade } : {}) },
+    gold: { tithe, fees, upkeep, wages, roads, firewood, net, ...(s.deep ? { mines } : {}), ...(tradeHalls ? { trade } : {}), ...(travellers ? { travellers } : {}), ...(upgrades.cost ? { upgrades: upgrades.cost } : {}) },
+    levels: upgrades.levels, grew: upgrades.grew, slipped: upgrades.slipped,
     people: { births, settlers, deaths, leaving, grownUp, kids: s.kids, adults: a2, elders: s.elders, families: Math.max(1, Math.round(s.people / 4.5)), cold, ...(orcs ? { captives: s.captives, taken, escaped, revolt } : {}) },
     reach, mood, demand,
   };
   s.report = report;
   return report;
+}
+
+/** Most food the stores can hold: eight months' eating, and more with granaries. */
+export function storeCap(s: GameState, eaten: number) {
+  const granaries = s.map.buildings.filter((b) => b.type === 'granary' && !b.ruin).length;
+  return Math.max(300, eaten * 8) + granaries * GRANARY_HOLDS;
+}
+
+/** Orcs: how many captives the pens can hold. */
+export function captiveCap(s: GameState) {
+  return s.people * 0.25 + s.map.buildings.filter((b) => b.type === 'inn' && !b.ruin).length * 20;
+}
+
+/** What a home needs to grow to a level, and whether it has it. */
+export function homeNeeds(s: GameState, b: { x: number; y: number }, lvl: 2 | 3) {
+  const m = s.map, i = b.y * m.size + b.x;
+  const has = (...t: Parameters<typeof coverage>[1][]) => coverage(m, ...t)[i] === 1;
+  const need: [string, boolean][] = [['well', has('well')], ['market', has('market')]];
+  if (lvl === 3) need.push(['chapel', has('chapel', 'shrine')], ['inn', has('inn')], ['school', has('school')], ['town', tierRank(tierOf(s.people)) >= 2]);
+  return need;
+}
+
+/**
+ * Homes grow and slip back. Each month up to two homes with the services in reach grow a level,
+ * when the town is full and content and the treasury can pay; a home that has lost them slips back one.
+ */
+function growHomes(s: GameState, bs: GameMap['buildings']) {
+  const m = s.map, n = m.size, out = { cost: 0, grew: 0, slipped: 0, levels: [0, 0, 0] as [number, number, number] };
+  const houses = bs.filter((b) => b.type === 'cottage');
+  if (!houses.length) return out;
+  const cov = (...t: Parameters<typeof coverage>[1][]) => coverage(m, ...t);
+  const well = cov('well'), market = cov('market'), faith = cov('chapel', 'shrine'), inn = cov('inn'), school = cov('school');
+  const town = tierRank(tierOf(s.people)) >= 2;
+  const ok2 = (i: number) => well[i] === 1 && market[i] === 1;
+  const ok3 = (i: number) => ok2(i) && town && faith[i] === 1 && inn[i] === 1 && school[i] === 1;
+  const beds = bs.reduce((k, b) => k + bedsOf(b), 0);
+  const full = s.people >= beds * 0.9 && s.mood >= 50;
+  for (const b of houses) {
+    const i = b.y * n + b.x, l = b.lvl ?? 1;
+    if (l === 3 && !ok3(i)) { b.lvl = 2; out.slipped++; }
+    else if (l === 2 && !ok2(i)) { delete b.lvl; out.slipped++; }
+    else if (full && out.grew < UPGRADES_A_MONTH && l < 3 && (l === 1 ? ok2(i) : ok3(i))) {
+      const next = (l + 1) as 2 | 3, price = UPGRADE_COST[next];
+      if (s.gold - out.cost >= price) { b.lvl = next; out.cost += price; out.grew++; }
+    }
+    out.levels[(b.lvl ?? 1) - 1]++;
+  }
+  return out;
+}
+
+/** Holding a feast on the green: needs a green, once a year, one gold a head. Returns why not, or null when held. */
+export function feastBlock(s: GameState): string | null {
+  if (!s.map.buildings.some((b) => b.type === 'green' && !b.ruin)) return 'Build a green first';
+  if (s.feasted !== undefined && s.month - s.feasted < FEAST.every) return `The next feast in ${FEAST.every - (s.month - s.feasted)} months`;
+  if (s.gold < feastCost(s)) return `A feast costs ${feastCost(s)} gold`;
+  return null;
+}
+export const feastCost = (s: GameState) => Math.max(20, Math.round(s.people * FEAST.perHead));
+export function holdFeast(s: GameState) {
+  if (feastBlock(s)) return false;
+  s.gold -= feastCost(s); s.feasted = s.month; s.feast = s.month + FEAST.months;
+  return true;
 }
 
 /** Gold from every mine shaft working a seam, fully staffed. */
@@ -281,8 +385,10 @@ function offerKin(s: GameState) {
   if (s.offer && s.month >= s.offer.until) s.offer = null;
   const from = KIN_FROM[raceOf(s)];
   if (!from.length || s.offer || s.people < 300 || s.mood < 55) return;
-  if (s.month - (s.asked ?? 24) < 30) return;
-  if (draw(s.map.seed, s.month, 14) > 0.25) return;
+  // An inn on the road brings word of the town: bands ask twice as often.
+  const inn = raceOf(s) !== 'orcs' && s.map.buildings.some((b) => b.type === 'inn' && !b.ruin);
+  if (s.month - (s.asked ?? 24) < (inn ? 15 : 30)) return;
+  if (draw(s.map.seed, s.month, 14) > (inn ? 0.5 : 0.25)) return;
   const race = from[Math.floor(draw(s.map.seed, s.month, 15) * from.length)];
   s.offer = { race, n: 6 + Math.floor(draw(s.map.seed, s.month, 16) * 9), until: s.month + 3 };
   s.asked = s.month;

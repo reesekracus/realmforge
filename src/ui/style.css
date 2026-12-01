@@ -351,6 +351,11 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;user-
 .verdict.bad{color:#f08a6a}
 .helped{margin:0;padding-left:18px;color:var(--parchD)}
 .helped li{margin:4px 0}
+.needs{list-style:none;margin:0;padding:0;display:grid;gap:4px;color:var(--parchD)}
+.needs li{display:flex;align-items:center;gap:6px}
+.needs li .i{color:#D0604A}
+.needs li.ok .i{color:#7FB069}
+.needs li.ok{color:var(--parch)}
 .ruinimg{filter:saturate(.7)}
 
 /* ---------- login and saves (milestone 5) ---------- */

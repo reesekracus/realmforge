@@ -7,7 +7,7 @@ import { valueNoise } from './rng';
  */
 
 /** How far, in tiles, each kind of building serves the homes around it. */
-export const REACH: Partial<Record<BuildingType, number>> = { market: 7, watch: 9, chapel: 11, shrine: 7 };
+export const REACH: Partial<Record<BuildingType, number>> = { market: 7, watch: 9, chapel: 11, shrine: 7, well: 5, green: 6, healer: 9, inn: 9, school: 9 };
 
 /** 1 for every tile within reach of at least one building of these types. */
 export function coverage(m: GameMap, ...types: BuildingType[]): Uint8Array {
