@@ -11,7 +11,16 @@ import { TH, TW, isoX, isoY } from './iso';
  * (Safari ignores canvas filters).
  */
 
-export interface GroundTextures { ground: CanvasImageSource; water: CanvasImageSource; road: CanvasImageSource; field: CanvasImageSource; }
+export interface GroundTextures { ground: CanvasImageSource; water: CanvasImageSource; road: CanvasImageSource; field: CanvasImageSource; bridge?: CanvasImageSource; style?: BridgeStyle }
+
+/** How a race builds its bridges: deck texture comes from GroundTextures.bridge, these are the beams and rails. */
+export interface BridgeStyle { beam: string; rail: string; post: string; stone?: boolean }
+export const BRIDGE_STYLES: Record<string, BridgeStyle> = {
+  humans: { beam: '#4a3220', rail: '#7a5434', post: '#3a2616' },
+  elves: { beam: '#6f6a58', rail: '#cfc6a2', post: '#8c8466' },
+  dwarves: { beam: '#4c4e55', rail: '#8d9099', post: '#5d6068', stone: true },
+  orcs: { beam: '#1f1915', rail: '#3b2e26', post: '#140f0c' },
+};
 
 /** A canvas that works on the page and in a worker: OffscreenCanvas where there is one. */
 export type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
@@ -94,13 +103,18 @@ export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: nu
       const e = pts[pts.length - 1]; q.lineTo(e[0], e[1]);
       q.stroke();
     } else if (test === 'road') {
-      const isR = (t?: Tile) => !!t && (t.g === 'road' || t.g === 'bridge');
+      const isR = (t?: Tile) => !!t && t.g === 'road';
       q.lineWidth = TH * GS * grow; q.lineCap = 'round';
       for (const [x, y, t] of near) {
         if (!isR(t)) continue;
         const ax = px(isoX(x, y)), ay = py(isoY(x, y));
         q.moveTo(ax, ay); q.lineTo(ax + 0.1, ay);
-        for (const [dx, dy] of [[1, 0], [0, 1]]) if (isR(tileAt(map, x + dx, y + dy))) { q.moveTo(ax, ay); q.lineTo(px(isoX(x + dx, y + dy)), py(isoY(x + dx, y + dy))); }
+        for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+          const o = tileAt(map, x + dx, y + dy);
+          // A road runs on to its neighbour, or up to the near end of a bridge.
+          if (o?.g === 'bridge') { q.moveTo(ax, ay); q.lineTo(px(isoX(x + dx * 0.5, y + dy * 0.5)), py(isoY(x + dx * 0.5, y + dy * 0.5))); }
+          else if (dx + dy > 0 && isR(o)) { q.moveTo(ax, ay); q.lineTo(px(isoX(x + dx, y + dy)), py(isoY(x + dx, y + dy))); }
+        }
       }
       q.stroke();
     } else {
@@ -164,17 +178,78 @@ export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: nu
   layer('road', pattern(tex.road, 0.4 * GS), 2, 0.72);
   if (season === 3) layer('road', 'rgba(236,240,244,.4)', 3, 0.6);
 
-  // Bridge planks.
-  g.fillStyle = '#8a6a45';
-  for (const [x, y, t] of near) {
-    if (t.g !== 'bridge') continue;
-    g.save(); g.translate(px(isoX(x, y)), py(isoY(x, y)));
-    for (let i = -3; i <= 3; i++) { g.save(); g.translate((i * TW) / 14 * GS, (-i * TH) / 14 * GS); g.fillRect(-TW * 0.32 * GS, -2 * GS, TW * 0.64 * GS, 4 * GS); g.restore(); }
-    g.restore();
-  }
+  drawBridges(g, map, near, tex, px, py, season);
 
   grade(g, W, H, season === 3 ? 0.62 : season === 2 ? 0.88 : 0.8, 1.04);
   return { canvas: c, worldX: r.left, worldY: r.top };
+}
+
+/**
+ * Bridges, drawn tile by tile so a span of any length joins up: a shadow on the water, piers at each
+ * tile's end, the deck in the race's own planks or flagstones laid across the way, edge beams, and a
+ * rail on posts (a low parapet for the dwarves' stone). A span runs along x or y, whichever way its
+ * neighbours lie.
+ */
+function drawBridges(g: Ctx, map: GameMap, near: [number, number, Tile][], tex: GroundTextures, px: (w: number) => number, py: (w: number) => number, season: number) {
+  const st = tex.style ?? BRIDGE_STYLES.humans;
+  const P = (x: number, y: number) => [px(isoX(x, y)), py(isoY(x, y))] as const;
+  const crossing = (t?: Tile) => !!t && t.g !== 'water';
+  const deck = tex.bridge ? g.createPattern(tex.bridge, 'repeat') : null;
+  const half = 0.36, H = 7 * GS; // half the deck's width in tiles; rail height in canvas px
+  for (const [x, y, t] of near) {
+    if (t.g !== 'bridge') continue;
+    // Which way the span runs: toward bridge or land neighbours on x, else on y.
+    const ax = crossing(tileAt(map, x - 1, y)) || crossing(tileAt(map, x + 1, y));
+    const ay = crossing(tileAt(map, x, y - 1)) || crossing(tileAt(map, x, y + 1));
+    const alongX = ax || !ay;
+    // Corners of the deck, in tile space: u runs along the span, v across it.
+    const at = (u: number, v: number) => (alongX ? P(x + u, y + v) : P(x + v, y + u));
+    const endA = alongX ? tileAt(map, x - 1, y) : tileAt(map, x, y - 1), endB = alongX ? tileAt(map, x + 1, y) : tileAt(map, x, y + 1);
+    // Reach a little onto the bank, so the deck sits on the land instead of stopping at the water's edge.
+    const u0 = endA && endA.g !== 'bridge' && endA.g !== 'water' ? -0.68 : -0.5, u1 = endB && endB.g !== 'bridge' && endB.g !== 'water' ? 0.68 : 0.5;
+    const quad = (a: readonly [number, number], b: readonly [number, number], c: readonly [number, number], d: readonly [number, number]) => { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.lineTo(...c); g.lineTo(...d); g.closePath(); };
+    // Shadow on the water, cast down and to the right.
+    g.save(); g.translate(6 * GS, 10 * GS);
+    quad(at(u0, -half), at(u1, -half), at(u1, half), at(u0, half)); g.fillStyle = 'rgba(8,18,24,.38)'; g.fill();
+    g.restore();
+    // Piers: a post into the water under each edge, at the middle of the tile.
+    for (const v of [-half, half]) {
+      const [bx, by] = at(0, v);
+      g.fillStyle = st.post; g.fillRect(bx - 2.5 * GS, by, 5 * GS, 9 * GS);
+      g.fillStyle = 'rgba(220,240,245,.35)'; g.fillRect(bx - 4 * GS, by + 8 * GS, 8 * GS, 1.5 * GS);
+    }
+    // Deck, with the planks laid across the way.
+    quad(at(u0, -half), at(u1, -half), at(u1, half), at(u0, half));
+    g.fillStyle = st.beam; g.fill();
+    if (deck) {
+      const [ox, oy] = P(0, 0), [ux, uy] = P(alongX ? 1 : 0, alongX ? 0 : 1), [vx, vy] = P(alongX ? 0 : 1, alongX ? 1 : 0);
+      // Texture x (across the boards) follows the span; texture y (along each board) runs across it. 512 px = 1.5 tiles.
+      const k = 1 / 340;
+      deck.setTransform({ a: (ux - ox) * k, b: (uy - oy) * k, c: (vx - ox) * k, d: (vy - oy) * k, e: ox, f: oy });
+      g.save();
+      quad(at(u0, -half + 0.06), at(u1, -half + 0.06), at(u1, half - 0.06), at(u0, half - 0.06)); g.clip();
+      g.fillStyle = deck; g.fill();
+      if (season === 3) { g.fillStyle = 'rgba(236,240,244,.45)'; g.fill(); }
+      g.restore();
+    }
+    // Rails: the far one first, then the near one over the deck.
+    for (const v of [-half, half]) {
+      const r0 = u0 < -0.5 ? u0 + 0.06 : u0, r1 = u1 > 0.5 ? u1 - 0.06 : u1;
+      const [a1, a2] = at(r0, v), [b1, b2] = at(r1, v);
+      if (st.stone) {
+        // A low parapet of the same grey stone.
+        g.beginPath(); g.moveTo(a1, a2); g.lineTo(b1, b2); g.lineTo(b1, b2 - H * 0.8); g.lineTo(a1, a2 - H * 0.8); g.closePath();
+        g.fillStyle = st.rail; g.fill(); g.strokeStyle = st.post; g.lineWidth = 1.2 * GS; g.stroke();
+        continue;
+      }
+      g.strokeStyle = st.post; g.lineWidth = 2.2 * GS; g.lineCap = 'round';
+      for (const u of [r0 + (u0 < -0.5 ? 0.02 : 0), 0, r1 - (u1 > 0.5 ? 0.02 : 0)]) { const [cx, cy] = at(u, v); g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx, cy - H); g.stroke(); }
+      g.strokeStyle = st.rail; g.lineWidth = 2 * GS;
+      g.beginPath(); g.moveTo(a1, a2 - H); g.lineTo(b1, b2 - H); g.stroke();
+      g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 1 * GS;
+      g.beginPath(); g.moveTo(a1, a2 - H * 0.45); g.lineTo(b1, b2 - H * 0.45); g.stroke();
+    }
+  }
 }
 
 /** Saturation and contrast grade done per pixel, since canvas filters are missing in Safari. */
@@ -263,14 +338,14 @@ export class GroundPainter {
   async start() {
     try {
       if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined' || !new OffscreenCanvas(1, 1).getContext('2d')) return;
-      const bm = await Promise.all([this.tex.ground, this.tex.water, this.tex.road, this.tex.field].map((i) => createImageBitmap(i as ImageBitmapSource)));
+      const bm = await Promise.all([this.tex.ground, this.tex.water, this.tex.road, this.tex.field, ...(this.tex.bridge ? [this.tex.bridge] : [])].map((i) => createImageBitmap(i as ImageBitmapSource)));
       const w = new Worker(new URL('./ground.worker.ts', import.meta.url), { type: 'module' });
       w.onmessage = (e: MessageEvent<{ id: number; bmp?: ImageBitmap; worldX: number; worldY: number }>) => {
         const f = this.waiting.get(e.data.id); this.waiting.delete(e.data.id);
         f?.(e.data.bmp ? { source: e.data.bmp, worldX: e.data.worldX, worldY: e.data.worldY } : null);
       };
       w.onerror = () => { this.w = null; for (const f of this.waiting.values()) f(null); this.waiting.clear(); };
-      w.postMessage({ tex: { ground: bm[0], water: bm[1], road: bm[2], field: bm[3] } }, bm);
+      w.postMessage({ tex: { ground: bm[0], water: bm[1], road: bm[2], field: bm[3], ...(bm[4] ? { bridge: bm[4] } : {}), style: this.tex.style } }, bm);
       this.w = w;
     } catch { this.w = null; }
   }

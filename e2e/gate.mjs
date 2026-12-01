@@ -158,7 +158,11 @@ const cbRows = [];
 for (const cbMode of [false, true]) {
   await page.evaluate((cb) => { const p = JSON.parse(localStorage.getItem('realmforge.prefs.v1') || '{}'); p.colorblind = cb; localStorage.setItem('realmforge.prefs.v1', JSON.stringify(p)); }, cbMode);
   await page.reload(); await page.waitForSelector('#loading.done', { timeout: 90000 }); await page.waitForTimeout(800);
+  // Hold the clock, so a month's news doesn't open a sheet over the menus mid-check.
+  await page.evaluate(() => { window.realmforge.state.paused = true; document.querySelector('#info:not([hidden]) #infoClose')?.click(); });
   for (const k of ['trade', 'safety', 'faith', 'soil']) {
+    // A sheet the game opened on its own (a month's news) would sit over the menu.
+    await page.evaluate(() => document.querySelector('#info:not([hidden]) #infoClose')?.click());
     await page.click('#ovlBtn'); await page.click(`[data-ovl=${k}]`); await page.waitForTimeout(400);
     const sw = await page.$$eval('#legend .sw', (els) => els.map((e) => { const m = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return { hex: '#' + m.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join(''), pat: [...e.classList].filter((c) => c !== 'sw') }; }));
     const alpha = k === 'soil' ? 0.45 : 0.45;

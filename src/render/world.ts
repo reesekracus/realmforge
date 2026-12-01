@@ -1,6 +1,6 @@
 import { Application, Assets, Container, Culler, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
 import { GameMap, BuildingType } from '../game/map';
-import { CHUNK, GS, GroundPainter, GroundTextures, Paint, chunkRect, packTiles, PackedMap } from './ground';
+import { BRIDGE_STYLES, CHUNK, GS, GroundPainter, GroundTextures, Paint, chunkRect, packTiles, PackedMap } from './ground';
 import { TH, TW, isoX, isoY, tileFromWorld } from './iso';
 import { Camera, ToolHooks } from './camera';
 import { Fire, Life } from './life';
@@ -186,7 +186,9 @@ export class WorldView {
     const map = this.map;
     const img = (src: string) => new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = ART + src; });
     const [ground, water, road, field] = await Promise.all(deep ? ['cave_t.jpg', 'dwarves_t_water.jpg', 'dwarves_t_ground.jpg', 'dwarves_t_field.jpg'].map(img) : ['ground', 'water', 'road', 'field'].map((t) => img(`${race}_t_${t}.jpg`)));
-    this.tex = { ground, water, road, field };
+    // Each race's own bridge deck; the Deep has no rivers to cross.
+    const bridge = deep ? undefined : await img(`${race}_t_bridge.jpg`).catch(() => undefined);
+    this.tex = { ground, water, road, field, bridge, style: BRIDGE_STYLES[race] ?? BRIDGE_STYLES.humans };
     this.painter = new GroundPainter(this.tex);
     const painterReady = this.painter.start();
 
