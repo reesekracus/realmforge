@@ -733,7 +733,7 @@ function renderSheet() {
       const house = b.type === 'cottage' ? HOUSE_NAMES[RACE][lvl - 1] : '';
       const d = house ? { ...D(b.type), name: house, homes: bedsOf(b), does: `Home for a family of up to ${bedsOf(b)}.` } : D(b.type);
       title = st.title;
-      body = `<div class="story"><img src="${art(b.type)}" alt=""><div>${st.people ? `<p class="fam" style="margin:0 0 4px">${st.people}</p>` : ''}<p class="hint" style="margin:0">${st.people && st.title !== d.name ? d.name + '. ' : ''}${d.does}</p></div></div>
+      body = `<div class="story"><img src="${house && lvl > 1 ? `art/${RACE}_b_cottage${lvl}.webp` : b.type === 'keep' && s.people >= 500 ? `art/${RACE}_b_keep${s.people >= 1500 ? 3 : 2}.webp` : art(b.type)}" alt=""><div>${st.people ? `<p class="fam" style="margin:0 0 4px">${st.people}</p>` : ''}<p class="hint" style="margin:0">${st.people && st.title !== d.name ? d.name + '. ' : ''}${d.does}</p></div></div>
         ${house ? homeLadder(b, lvl) : ''}
         ${b.type === 'green' ? feastButton() : ''}
         <div class="lines">${st.lines.map((l) => `<p>${l}</p>`).join('')}</div>
