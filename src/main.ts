@@ -841,7 +841,7 @@ function renderSheet() {
         <div class="opt"><span>Music</span>${seg('music', VOLUMES, near(prefs.music), 'Music volume')}</div>
         <div class="opt"><span>Effects<br><span class="hint">Building, alarms and buttons.</span></span>${seg('effects', VOLUMES, near(prefs.effects), 'Effects volume')}</div>
         <div class="opt"><span>Ambience<br><span class="hint">River, birds, wind and the murmur of the town.</span></span>${seg('ambient', VOLUMES, near(prefs.ambient), 'Ambience volume')}</div>
-        <p class="hint">All music and sounds are free to use: public domain and CC0.</p></div>
+        <p class="hint">All music and sounds are free to use. Every composer is named under Credits.</p></div>
       ${installBlock()}
       <div class="sgroup"><div class="slab"><span>Display</span></div>
         <div class="opt"><span>Graphics<br><span class="hint">${prefs.graphics === 'high' ? 'Sharpest map, for newer devices.' : prefs.graphics === 'balanced' ? 'A little softer, and lighter on the phone.' : 'Softest map, for older phones.'}</span></span>${seg('graphics', [['high', 'High'], ['balanced', 'Balanced'], ['low', 'Low']], prefs.graphics, 'Graphics quality')}</div>
@@ -851,13 +851,13 @@ function renderSheet() {
         ${tog('colorblind', prefs.colorblind, 'Colorblind colours', 'Overlays use blue and orange, which stay apart for every kind of colour blindness. Patterns are always on.')}
         ${tog('reduceMotion', prefs.reduceMotion, 'Reduce motion', 'Stills smoke, trees, water, snow and townsfolk, and stops sliding panels.')}</div>
       ${isBrowser() ? `<div class="sgroup"><div class="slab"><span>Keys</span></div><p class="hint keys"><span class="kbd">B</span> build <span class="kbd">R</span> road <span class="kbd">O</span> overlays <span class="kbd">C</span> Council <span class="kbd">P</span> settings <span class="kbd">Space</span> pause <span class="kbd">1 2 3</span> speed <span class="kbd">Ctrl Z</span> undo <span class="kbd">Esc</span> cancel <span class="kbd">WASD</span> move <span class="kbd">+ −</span> zoom <span class="kbd">Tab</span> moves between buttons</p></div>` : ''}
-      <div class="btnrow"><button class="btn sec" id="guideBtn">Show the guide again</button><button class="btn sec" id="creditsBtn">Credits</button><button class="btn sec" id="resetBtn">Start a new realm</button></div>`;
+      <div class="btnrow stack"><button class="btn sec" id="guideBtn">Show the guide again</button><button class="btn sec" id="creditsBtn">Credits</button><button class="btn sec" id="resetBtn">Start a new realm</button></div>`;
   } else if (sheet === 'credits') {
     title = 'Credits';
     const part = (head: string, lines: [string, string][]) => `<div class="sgroup"><div class="slab"><span>${head}</span></div><div class="credits">${lines.map(([a, b]) => `<p><b>${a}</b><span>${b}</span></p>`).join('')}</div></div>`;
     body = `<div class="crhead"><b>Realmforge</b><p class="hint">A free city builder of the high-fantasy realms.</p></div>
       ${part('Art', [['Buildings, townsfolk, cards and legends', 'Painted with FLUX.1 [schnell], Black Forest Labs (Apache 2.0)'], ['Icons and frames', 'Drawn for the game']])}
-      ${part('Music', [['Twelve pieces, public domain', 'CC0 music libraries incl. FreePD, via the cc0-music-captioned collection'], ['Trimmed, faded and levelled', 'For the game']])}
+      ${part('Music', [['The Old Tower Inn and King’s Feast', 'RandomMind (CC0)'], ['Soft Mysterious Harp Loop', 'VWolfdog (CC-BY 3.0)'], ['Night Town', 'Angus Macnaughton (CC-BY 4.0)'], ['Throne Room', 'Of Far Different Nature (CC-BY 4.0)'], ['The March upon the Red Mountain', 'HitCtrl (CC-BY 3.0)'], ['Orcs Victorious', 'Bobjt (CC0)'], ['War: Humans March', 'Bobjt and tridentkeep (CC-BY 3.0)'], ['The Great Sea, World of Magic, Fate and Fortune, Into The Wilds', 'Scott Buckley, scottbuckley.com.au (CC-BY 4.0)']])}
       ${part('Sound', [['Effects and ambience', 'SFXMint CC0 Sound Effects (CC0 1.0)'], ['Button taps and toggles', 'SFX Kit by Wyzowl (CC0 1.0)']])}
       ${part('Type', [['Cinzel and Cinzel Decorative', 'Natanael Gama (SIL Open Font License)'], ['Cormorant Garamond', 'Christian Thalmann (SIL Open Font License)'], ['Alegreya Sans', 'Huerta Tipográfica (SIL Open Font License)']])}
       ${part('Built with', [['PixiJS', 'MIT License'], ['Vite and TypeScript', 'MIT and Apache 2.0'], ['Saves', 'Cloudflare Workers and D1']])}

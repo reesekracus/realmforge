@@ -18,6 +18,8 @@ export interface Prefs {
   autosave: number;
   /** Sound volumes from 0 to 1. */
   music: number;
+  /** True once the player has chosen a music volume themselves; until then the quiet default applies. */
+  musicSet?: boolean;
   effects: number;
   ambient: number;
   /** All sound off, whatever the volumes. */
@@ -30,14 +32,19 @@ const lowEnd = () => (navigator.hardwareConcurrency || 8) <= 4;
 
 export const DEFAULTS = (): Prefs => ({
   graphics: lowEnd() ? 'balanced' : 'high', battery: false, fps: 60, text: 1, colorblind: false, reduceMotion: systemReduce(),
-  autosave: 60, music: 0.6, effects: 0.8, ambient: 0.6, muted: false,
+  autosave: 60, music: 0.3, effects: 0.8, ambient: 0.6, muted: false,
 });
 
 function load(): Prefs {
   const d = DEFAULTS();
   try {
     const j = localStorage.getItem(KEY);
-    if (j) return { ...d, ...(JSON.parse(j) as Partial<Prefs>) };
+    if (j) {
+      const p = { ...d, ...(JSON.parse(j) as Partial<Prefs>) };
+      // Music was louder by default before (0.6); still on that old default means never chosen, so it gets the quieter one.
+      if (!p.musicSet && p.music === 0.6) p.music = d.music;
+      return p;
+    }
   } catch { /* blocked storage: defaults */ }
   return d;
 }
@@ -48,6 +55,7 @@ const listeners: ((p: Prefs, changed: keyof Prefs) => void)[] = [];
 export function setPref<K extends keyof Prefs>(k: K, v: Prefs[K]) {
   if (prefs[k] === v) return;
   prefs[k] = v;
+  if (k === 'music') prefs.musicSet = true;
   try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* blocked */ }
   applyDocument();
   for (const f of listeners) f(prefs, k);

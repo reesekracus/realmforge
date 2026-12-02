@@ -442,3 +442,6 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;user-
 .credits b{font-weight:700}
 .credits span{color:var(--muted,#bfae8f);font-size:calc(14px*var(--tz))}
 .crhead b{font-family:'Cinzel Decorative',serif;font-size:calc(22px*var(--tz))}
+/* Long labels stack one above the other, so none is clipped on a phone. */
+.sheet .btnrow.stack{flex-direction:column}.sheet .btnrow.stack .btn{flex:none}
+.sheet .btnrow .btn{min-width:0;white-space:normal;text-wrap:balance;line-height:1.15}

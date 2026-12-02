@@ -1,24 +1,22 @@
 Realmforge: music and sound credits
 
-Everything here is free to use. No credit is required, but we give it gladly.
+Everything here is free to use. The CC-BY pieces ask for credit, which is given below with thanks; CC0 pieces need none, but get it anyway.
 
 MUSIC
-Instrumental pieces from public-domain (CC0) music libraries, including FreePD, as gathered in the
-'cc0-music-captioned' collection (huggingface.co/datasets/mrfakename/cc0-music-captioned).
-Trimmed, faded and levelled for the game. The composers released them into the public domain; thank you.
+Trimmed, faded and levelled for the game. Thank you to every composer.
 
-  humans_1.mp3  (collection part 524, piece 11): A bright, slow-paced instrumental piece featuring a flute and strings with a medieval feel.
-  humans_2.mp3  (collection part 162, piece 2): A lively classical piece featuring a violin playing over chords with a medieval feel.
-  elves_1.mp3  (collection part 587, piece 6): A contemplative piece featuring plucked strings and harp, evoking a dreamy, medieval atmosphere.
-  elves_2.mp3  (collection part 513, piece 8): A slow-paced classical piece featuring a flute and harp with a dreamy, emotional mood.
-  dwarves_1.mp3  (collection part 114, piece 10): A proud, slow-paced classical piece featuring lush orchestral strings and brass.
-  dwarves_2.mp3  (collection part 368, piece 10): A slow-paced classical piece featuring piano, violin, cello, and choir with a somber mood.
-  orcs_1.mp3  (collection part 317, piece 5): A somber, slow-paced piece with heavy drums and strings creating an ominous, mournful atmosphere.
-  orcs_2.mp3  (collection part 103, piece 14): A creepy, slow-paced track featuring eerie strings, heavy drums, and unnerving sound effects.
-  danger_1.mp3  (collection part 500, piece 13): A driving, dramatic track featuring strings, brass, and percussion that creates an urgent mood.
-  danger_2.mp3  (collection part 108, piece 7): A tense, dramatic piece of orchestral music featuring drums, strings, and percussion.
-  night_1.mp3  (collection part 325, piece 2): The music is instrumental with a slow tempo featuring lush strings, piano, flute, harp, and violin in a classical or ambient genre.
-  night_2.mp3  (collection part 586, piece 1): A slow-paced, ambient piece featuring a flute and strings with a relaxing, calming effect.
+  humans_1.mp3  "Medieval: The Old Tower Inn" by RandomMind. CC0. https://opengameart.org/content/medieval-the-old-tower-inn
+  humans_2.mp3  "Medieval: King's Feast" by RandomMind. CC0. https://opengameart.org/content/medieval-kings-feast
+  elves_1.mp3   "Soft Mysterious Harp Loop" by VWolfdog. CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). https://opengameart.org/content/soft-mysterious-harp-loop
+  elves_2.mp3   "Fantasy Music - Night Town" by Angus Macnaughton (Amacnaughton), 2014. CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Shortened. https://opengameart.org/content/fantasy-music-night-town
+  dwarves_1.mp3 "Throne Room" by Of Far Different Nature. CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/). https://opengameart.org/content/throne-room
+  dwarves_2.mp3 "Fantasy - The March upon the Red Mountain" by HitCtrl. CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). https://opengameart.org/content/fantasy-the-march-upon-the-red-mountain
+  orcs_1.mp3    "Orcs Victorious" (2024 version) by Bobjt. CC0. https://opengameart.org/content/orcs-victorious
+  orcs_2.mp3    "War: Humans March" by Bobjt and tridentkeep, 2025. CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). https://opengameart.org/content/war-humans-march
+  night_1.mp3  "The Great Sea" by Scott Buckley, www.scottbuckley.com.au. CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Shortened.
+  night_2.mp3  "World of Magic" by Scott Buckley, www.scottbuckley.com.au. CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  danger_1.mp3 "Fate and Fortune" by Scott Buckley, www.scottbuckley.com.au. CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  danger_2.mp3 "Into The Wilds" by Scott Buckley, www.scottbuckley.com.au. CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Shortened.
 
 SOUND EFFECTS AND AMBIENCE
 SFXMint CC0 Sound Effects (sfxmint.com; huggingface.co/datasets/flreey/sfxmint-cc0-sound-effects), CC0 1.0.
