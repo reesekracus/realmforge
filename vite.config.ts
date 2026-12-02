@@ -20,7 +20,7 @@ function offline(): Plugin {
       for (const p of walk('public')) { const r = relative('public', p).split('\\').join('/'); if (!r.startsWith('audio/music/') && r !== 'sw.js') files.add(r); }
       const list = [...files].sort();
       const h = createHash('sha1');
-      for (const f of list) { h.update(f); const b = bundle[f]; if (b) h.update(b.type === 'asset' ? String(b.source.length) : b.code); else if (f !== './') { try { h.update(String(statSync(join('public', f)).size)); } catch { /* the page */ } } }
+      for (const f of list) { h.update(f); const b = bundle[f]; if (b) h.update(b.type === 'asset' ? b.source : b.code); else if (f !== './') { try { h.update(readFileSync(join('public', f))); } catch { /* the page */ } } }
       const src = readFileSync('src/sw.template.js', 'utf8').replace('__VERSION__', h.digest('hex').slice(0, 12)).replace('__FILES__', JSON.stringify(list));
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: src });
     },

@@ -373,6 +373,8 @@ $('#crier').onclick = () => {
     }
     s.guide = -1; save();
     crier('Tap any building to see what it does.');
+    // The Deep's tip waits until the guide is done, if the guide left the player down there.
+    if (inDeep(s)) setTimeout(() => tipOnce('deep'), 5000);
     openStat('gold');
     return;
   }
