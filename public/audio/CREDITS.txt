@@ -1,6 +1,6 @@
 Realmforge: music and sound credits
 
-Everything here is free to use. No credit is required, but we give it gladly.
+Everything here is free to use. The CC-BY pieces ask for credit, which is given below with thanks; CC0 pieces need none, but get it anyway.
 
 MUSIC
 Trimmed, faded and levelled for the game. Thank you to every composer.
@@ -13,8 +13,10 @@ Trimmed, faded and levelled for the game. Thank you to every composer.
   dwarves_2.mp3 "Fantasy - The March upon the Red Mountain" by HitCtrl. CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). https://opengameart.org/content/fantasy-the-march-upon-the-red-mountain
   orcs_1.mp3    "Orcs Victorious" (2024 version) by Bobjt. CC0. https://opengameart.org/content/orcs-victorious
   orcs_2.mp3    "War: Humans March" by Bobjt and tridentkeep, 2025. CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). https://opengameart.org/content/war-humans-march
-  night_1.mp3, night_2.mp3, danger_1.mp3, danger_2.mp3: public-domain (CC0) pieces from the 'cc0-music-captioned'
-  collection (huggingface.co/datasets/mrfakename/cc0-music-captioned), including FreePD.
+  night_1.mp3  "The Great Sea" by Scott Buckley, www.scottbuckley.com.au. CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Shortened.
+  night_2.mp3  "World of Magic" by Scott Buckley, www.scottbuckley.com.au. CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  danger_1.mp3 "Fate and Fortune" by Scott Buckley, www.scottbuckley.com.au. CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  danger_2.mp3 "Into The Wilds" by Scott Buckley, www.scottbuckley.com.au. CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Shortened.
 
 SOUND EFFECTS AND AMBIENCE
 SFXMint CC0 Sound Effects (sfxmint.com; huggingface.co/datasets/flreey/sfxmint-cc0-sound-effects), CC0 1.0.
