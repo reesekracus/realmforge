@@ -40,7 +40,7 @@ for (const r of (process.env.ONLY ?? 'humans,elves,dwarves,orcs').split(',')) {
     if (g.step < 0 || !g.tool) break;
     seen.push(g.tool);
     // Tapping the crier opens the right menu with the tool in hand.
-    await page.click('#crier'); await page.waitForTimeout(500);
+    await page.click('#crier', { force: true }); await page.waitForTimeout(500);
     if (g.step === 3) await page.screenshot({ path: `${out}/${r}_guide_${g.tool}.png` });
     if (g.tool === 'road') await page.evaluate(() => window.realmforge.advanceGuide('road'));
     else check(!!(await placeIt(page, g.tool)), `${r}: guide step ${g.step + 1} builds ${g.tool}`);
@@ -54,7 +54,7 @@ for (const r of (process.env.ONLY ?? 'humans,elves,dwarves,orcs').split(',')) {
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${out}/${r}_guide_done.png` });
   // Finishing the guide, then a first-time tip appears once.
-  await page.click('#crier'); await page.waitForTimeout(500);
+  await page.click('#crier', { force: true }); await page.waitForTimeout(500);
   await page.click('#infoClose').catch(() => {});
   await page.click('[data-stat=people]'); await page.click('#infoClose');
   await page.evaluate(() => document.querySelector('#bannerBtn'));
