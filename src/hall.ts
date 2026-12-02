@@ -9,7 +9,10 @@ import { INFO } from './game/peoples';
 import { RACES, Race } from './game/races';
 import { GameState, SEASONS, season, wonderStage, year } from './game/state';
 import { tierOf } from './game/catalog';
-import { ApiError, SlotRow, Sync, account, allSaves, api, deviceName, local, when } from './cloud';
+import { ApiError, SlotRow, Sync, account, allSaves, api, deviceName, local, signOut, when } from './cloud';
+import { Graphics, TEXT_SIZES, VOLUMES, prefs, setPref } from './prefs';
+import { menuMusic, play, unlock } from './audio';
+import { creditsHtml } from './ui/credits';
 import { showLogin } from './login';
 import { POINTER, adoptRow, saveKeyFor, store, thumbKeyFor } from './realms';
 import { logo } from './ui/logo';
@@ -115,10 +118,80 @@ export function showHall(): Promise<HallChoice> {
     toastTimer = window.setTimeout(() => t.remove(), undo ? 10000 : 4000);
   };
 
+  /** Settings from the Hall: the login, sound, display and credits. */
+  let codeShown = false;
+  function settings(view: 'main' | 'credits' = 'main') {
+    const a = account();
+    const seg = (key: string, opts: [string | number, string][], cur: string | number, label: string) =>
+      `<div class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => `<button data-pref="${key}" data-v="${v}" aria-pressed="${v === cur}">${l}</button>`).join('')}</div>`;
+    const tog = (key: string, on: boolean, label: string, note: string) =>
+      `<div class="opt"><span>${label}<br><span class="hint">${note}</span></span><button class="tog" data-pref="${key}" data-v="${on ? 0 : 1}" aria-pressed="${on}" aria-label="${label}"></button></div>`;
+    const near = (v: number) => VOLUMES.reduce((x, [w]) => (Math.abs(w - v) < Math.abs(x - v) ? w : x), VOLUMES[0][0]);
+    const body = view === 'credits' ? `${creditsHtml()}<div class="btnrow"><a class="btn sec" href="audio/CREDITS.txt" target="_blank" rel="noopener">Sound files</a><button class="btn sec" id="hsBack">Settings</button></div>`
+      : `<div class="sgroup"><div class="slab"><span>Login</span></div>
+        ${a ? `<div class="opt"><span><b>${esc(a.name)}</b><br><span class="hint">Code <span id="hsCode">${codeShown ? esc(a.code) : '••••'}</span></span></span><button class="btn ghost" id="hsShow">${ico('eye', 'i s')}<span>${codeShown ? 'Hide' : 'Show'}</span></button></div>
+          <button class="btn ghost wide" id="hsOut">Sign out of this device</button><p class="hint" id="hsOutNote" hidden></p>`
+        : `<p class="hint">Playing on this device only. A login lets you play your realms on any phone or browser.</p><button class="btn sec wide" id="hsIn">${ico('user', 'i s')}Create a login or sign in</button>`}</div>
+      <div class="sgroup"><div class="slab"><span>Sound</span></div>
+        ${tog('muted', !prefs.muted, 'All sound', prefs.muted ? 'All sound is off.' : 'Music, effects and the sounds of the land.')}
+        <div class="opt"><span>Music</span>${seg('music', VOLUMES, near(prefs.music), 'Music volume')}</div>
+        <div class="opt"><span>Effects</span>${seg('effects', VOLUMES, near(prefs.effects), 'Effects volume')}</div>
+        <div class="opt"><span>Ambience</span>${seg('ambient', VOLUMES, near(prefs.ambient), 'Ambience volume')}</div></div>
+      <div class="sgroup"><div class="slab"><span>Display</span></div>
+        <div class="opt"><span>Graphics</span>${seg('graphics', [['high', 'High'], ['balanced', 'Balanced'], ['low', 'Low']], prefs.graphics, 'Graphics quality')}</div>
+        <div class="opt"><span>Text size</span>${seg('text', TEXT_SIZES, prefs.text, 'Text size')}</div>
+        ${tog('battery', prefs.battery, 'Battery saver', 'Fewer frames, lighter weather and smoke.')}
+        ${tog('colorblind', prefs.colorblind, 'Colorblind colours', 'Overlays use blue and orange, which stay apart for every kind of colour blindness.')}
+        ${tog('reduceMotion', prefs.reduceMotion, 'Reduce motion', 'Stills smoke, trees, water, snow and townsfolk.')}</div>
+      <p class="hint">More settings for each city, such as speed and threats, are in its own Settings.</p>
+      <button class="btn sec wide" id="hsCred">Credits</button>`;
+    root.querySelector('#hSetS')?.remove();
+    q('#hLayer').insertAdjacentHTML('beforeend', `<div class="scrim hveil" id="hSetS"><div class="hpanel" role="dialog" aria-modal="true" aria-labelledby="hsT">
+      <div class="hd"><h3 id="hsT">${view === 'credits' ? 'Credits' : 'Settings'}</h3><button class="ibtn" id="hsClose" aria-label="Close">${ico('close')}</button></div>
+      <div class="bd">${body}</div></div></div>`);
+    const S = q('#hSetS'), close = () => S.remove();
+    q('#hsClose').onclick = close;
+    S.onclick = (e) => { if (e.target === S) close(); };
+    S.querySelectorAll<HTMLElement>('[data-pref]').forEach((b) => (b.onclick = () => {
+      const k = b.dataset.pref!, v = b.dataset.v!;
+      if (k === 'graphics') setPref('graphics', v as Graphics);
+      else if (k === 'battery' || k === 'colorblind' || k === 'reduceMotion') setPref(k, v === '1');
+      else if (k === 'text') setPref('text', Number(v));
+      else if (k === 'music' || k === 'effects' || k === 'ambient') { unlock(); menuMusic('hall'); setPref(k, Number(v)); if (k === 'effects') play('ui_tap', { vol: 2 }); }
+      else if (k === 'muted') { unlock(); menuMusic('hall'); setPref('muted', v === '0'); }
+      const y = S.querySelector('.bd')!.scrollTop; settings(); q('#hSetS .bd').scrollTop = y;
+      root.querySelector<HTMLElement>(`#hSetS [data-pref="${k}"][aria-pressed="true"]`)?.focus();
+    }));
+    const by = <T extends HTMLElement>(id: string) => S.querySelector<T>('#' + id);
+    const cred = by('hsCred'); if (cred) cred.onclick = () => settings('credits');
+    const back = by('hsBack'); if (back) back.onclick = () => settings();
+    const show = by('hsShow');
+    if (show) show.onclick = () => { codeShown = !codeShown; settings(); };
+    const sin = by('hsIn');
+    if (sin) sin.onclick = async () => {
+      close();
+      const r = await showLogin({ canClose: true });
+      if (r === 'created' || r === 'signed-in') { top(); await refresh(); say(r === 'created' ? 'Your login is made. Your realms save across your devices now.' : `Welcome back, ${esc(account()?.name ?? '')}.`); }
+    };
+    const out = by<HTMLButtonElement>('hsOut');
+    if (out) out.onclick = async () => {
+      // Signing out clears this device, so a realm that hasn't reached the archive yet would be lost.
+      const unsent = RACES.some((r) => !!store.get(saveKeyFor(r)) && new Sync(r, saveKeyFor(r)).st.dirty) || local.list().some((x) => x.pending);
+      const note = by('hsOutNote')!;
+      if (unsent) { note.hidden = false; note.textContent = 'Some realms haven’t reached your archive yet. Open them once while online, then sign out, or they would be lost from this device.'; return; }
+      if (!out.dataset.armed) { out.dataset.armed = '1'; out.textContent = 'Tap again to sign out'; return; }
+      out.disabled = true; out.textContent = 'Signing out…';
+      await settle(); await signOut();
+      location.href = location.pathname;
+    };
+  }
+
   function top() {
     const a = account();
-    q('#hTop').innerHTML = a ? `<span class="hchip"><i class="ok"></i>Signed in as ${esc(a.name)}</span>`
-      : `<button class="hchip" id="hSign">${ico('user', 'i s')}Sign in or create a login</button>`;
+    q('#hTop').innerHTML = (a ? `<span class="hchip"><i class="ok"></i>Signed in as ${esc(a.name)}</span>`
+      : `<button class="hchip" id="hSign">${ico('user', 'i s')}Sign in or create a login</button>`)
+      + `<button class="hchip hgear" id="hSet" aria-label="Settings">${ico('settings')}</button>`;
+    q('#hSet').onclick = () => settings();
     const sb = root.querySelector<HTMLElement>('#hSign');
     if (sb) sb.onclick = async () => {
       const r = await showLogin({ canClose: true });
@@ -253,8 +326,13 @@ export function showHall(): Promise<HallChoice> {
         say('That save isn’t on this device, and your archive can’t be reached. Try again online.');
       }
     };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') root.querySelector('#hVeil')?.remove(); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') (root.querySelector('#hSetS') ?? root.querySelector('#hVeil'))?.remove(); };
     addEventListener('keydown', key);
+    // Sound may only start from a touch or key: the first one starts the Hall's music.
+    const wake = () => { unlock(); menuMusic('hall'); };
+    root.addEventListener('pointerdown', wake, { capture: true, passive: true });
+    root.addEventListener('keydown', wake, { capture: true });
+    menuMusic('hall');
     root.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button');
       if (!b) return;

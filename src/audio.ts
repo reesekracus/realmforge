@@ -37,6 +37,8 @@ let master: GainNode, musicBus: GainNode, sfxBus: GainNode, ambBus: GainNode;
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
 const lastPlayed = new Map<Sfx, number>();
 let scene: Scene | null = null;
+/** The music for the screen before a city opens, until a scene is set. */
+let menu: string | null = null;
 
 /** Turns the volume settings (0 to 1) into gains: an even curve, since ears hear loudness logarithmically. */
 const curve = (v: number) => (v <= 0 ? 0 : v * v);
@@ -149,7 +151,7 @@ export function unlock() {
     for (const b of [musicBus, sfxBus, ambBus]) b.connect(master);
     decks = [makeDeck(), makeDeck()];
     applyVolumes(0.01);
-    if (scene) setScene(scene, true);
+    if (scene) setScene(scene, true); else if (menu) menuMusic(menu);
     chirp();
   }
   if (ctx.state === 'suspended' && !document.hidden) void ctx.resume();
@@ -181,6 +183,17 @@ export function setScene(sc: Scene, force = false) {
   ambience(sc);
 }
 
+/**
+ * Outside a city (the Hall of Realms and the choice of people): only music, no ambience.
+ * A race plays its own theme; 'hall' plays the quiet night music. The city's scene takes over when it opens.
+ */
+export function menuMusic(key: string) {
+  menu = key;
+  if (!ctx) return;
+  if (key === 'hall') { if (mood !== 'calm') setMood('calm', 'humans'); }
+  else setMood('day', key);
+}
+
 /** Loads the effects a player meets in the first minute, so the first build isn't silent. */
 export function warm() { for (const n of ['ui_tap', 'ui_open', 'ui_close', 'build_wood', 'road', 'coin'] as const) void load(n); }
 
@@ -192,3 +205,6 @@ document.addEventListener('visibilitychange', () => {
 
 /** For tests: what is playing. */
 export const audioState = () => ({ ready: !!ctx, state: ctx?.state ?? 'none', mood, track: decks[live]?.track ?? null, beds: [...beds.keys()].filter((k) => (beds.get(k)!.gain.gain.value > 0.01)) });
+
+// For automated checks before a city opens (the Hall and the choice of people).
+(window as unknown as { realmforgeAudio: typeof audioState }).realmforgeAudio = audioState;
