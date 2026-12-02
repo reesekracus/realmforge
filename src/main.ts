@@ -851,7 +851,7 @@ function renderSheet() {
         ${tog('colorblind', prefs.colorblind, 'Colorblind colours', 'Overlays use blue and orange, which stay apart for every kind of colour blindness. Patterns are always on.')}
         ${tog('reduceMotion', prefs.reduceMotion, 'Reduce motion', 'Stills smoke, trees, water, snow and townsfolk, and stops sliding panels.')}</div>
       ${isBrowser() ? `<div class="sgroup"><div class="slab"><span>Keys</span></div><p class="hint keys"><span class="kbd">B</span> build <span class="kbd">R</span> road <span class="kbd">O</span> overlays <span class="kbd">C</span> Council <span class="kbd">P</span> settings <span class="kbd">Space</span> pause <span class="kbd">1 2 3</span> speed <span class="kbd">Ctrl Z</span> undo <span class="kbd">Esc</span> cancel <span class="kbd">WASD</span> move <span class="kbd">+ −</span> zoom <span class="kbd">Tab</span> moves between buttons</p></div>` : ''}
-      <div class="btnrow"><button class="btn sec" id="guideBtn">Show the guide again</button><button class="btn sec" id="creditsBtn">Credits</button><button class="btn sec" id="resetBtn">Start a new realm</button></div>`;
+      <div class="btnrow stack"><button class="btn sec" id="guideBtn">Show the guide again</button><button class="btn sec" id="creditsBtn">Credits</button><button class="btn sec" id="resetBtn">Start a new realm</button></div>`;
   } else if (sheet === 'credits') {
     title = 'Credits';
     const part = (head: string, lines: [string, string][]) => `<div class="sgroup"><div class="slab"><span>${head}</span></div><div class="credits">${lines.map(([a, b]) => `<p><b>${a}</b><span>${b}</span></p>`).join('')}</div></div>`;
