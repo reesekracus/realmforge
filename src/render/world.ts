@@ -89,6 +89,11 @@ export class WorldView {
   private shadow!: Texture;
   private treeSprites = new Map<number, Sprite[]>();
   private buildingSprites: Sprite[] = [];
+  /** Buildings just placed drop into place with a puff of dust: tile key to start time. */
+  private drops = new Map<string, number>();
+  private dropping: { key: string; sp: Sprite; sh: Sprite; y: number; sx: number; sy: number }[] = [];
+  private dust = new Container({ eventMode: 'none' });
+  private puffs: { sp: Sprite; t0: number; vx: number; vy: number; s0: number }[] = [];
   private chunks = new Map<string, Sprite>();
   private repaintQueue = new Set<string>();
   private painting = false;
@@ -117,7 +122,7 @@ export class WorldView {
     cv.setAttribute('aria-label', 'City map. Drag to move, pinch or scroll to zoom.');
     host.appendChild(cv);
     this.life = new Life(this.objects);
-    this.world.addChild(this.ground, this.flood, this.overlay, this.objects, this.overlayTop, this.life.air, this.marks, this.ghostLayer);
+    this.world.addChild(this.ground, this.flood, this.overlay, this.objects, this.overlayTop, this.dust, this.life.air, this.marks, this.ghostLayer);
     this.app.stage.addChild(this.world, this.life.sky);
 
     this.camera = new Camera({
@@ -144,6 +149,7 @@ export class WorldView {
         }
         lastLife = now; if (this.life.active || this.threats.length) this.dirty = true;
       }
+      if (this.dropping.length || this.puffs.length) this.animateDrops(now);
       if (this.dirty && now - lastDraw >= 1000 / frameCap() - 4) { lastDraw = now; this.apply(); this.app.render(); this.dirty = false; this.onFrame?.(); }
       requestAnimationFrame(loop);
     };
@@ -154,6 +160,46 @@ export class WorldView {
   }
 
   invalidate() { this.dirty = true; }
+
+  /** The building just placed at x, y falls the last stretch and settles with a puff of dust. */
+  dropAt(x: number, y: number) {
+    if (prefs.reduceMotion || !this.ready) return;
+    const now = performance.now();
+    this.drops.set(`${x},${y}`, now);
+    const cx = isoX(x, y), cy = isoY(x, y) + TH * 0.3;
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + Math.random() * 0.5, sp = new Sprite({ texture: this.shadow, anchor: 0.5, x: cx, y: cy, tint: 0xd9c7a2, alpha: 0 });
+      sp.width = 22; sp.height = 12; this.dust.addChild(sp);
+      this.puffs.push({ sp, t0: now + 260, vx: Math.cos(a) * (40 + Math.random() * 30), vy: Math.sin(a) * (18 + Math.random() * 12) - 6, s0: 0.8 + Math.random() * 0.5 });
+    }
+    this.dirty = true;
+  }
+
+  private animateDrops(now: number) {
+    const DUR = 300;
+    this.dropping = this.dropping.filter((d) => {
+      const t0 = this.drops.get(d.key) ?? 0, k = Math.min(1, (now - t0) / DUR);
+      if (d.sp.destroyed) return false;
+      // Falls with gravity, then a small squash as it lands.
+      const fall = k < 1 ? (1 - k * k) * -46 : 0, land = Math.max(0, (now - t0 - DUR) / 180);
+      const squash = land > 0 && land < 1 ? Math.sin(land * Math.PI) * 0.06 : 0;
+      d.sp.y = d.y + fall; d.sp.scale.set(d.sx * (1 + squash), d.sy * (1 - squash));
+      d.sh.alpha = 0.75 * (0.3 + 0.7 * k);
+      if (land >= 1) { d.sp.y = d.y; d.sp.scale.set(d.sx, d.sy); d.sh.alpha = 0.75; this.drops.delete(d.key); return false; }
+      return true;
+    });
+    this.puffs = this.puffs.filter((p) => {
+      const t = (now - p.t0) / 700;
+      if (t < 0) return true;
+      if (t >= 1) { p.sp.destroy(); return false; }
+      const e = 1 - Math.pow(1 - t, 2);
+      p.sp.position.set(p.sp.x + (p.vx * (1 - t)) / 60, p.sp.y + (p.vy * (1 - t)) / 60);
+      p.sp.width = 22 * p.s0 * (1 + e * 1.6); p.sp.height = 12 * p.s0 * (1 + e * 1.6);
+      p.sp.alpha = 0.55 * (1 - t);
+      return true;
+    });
+    this.dirty = true;
+  }
 
   /** After a display setting changed: sharpness, frame rate and motion. */
   applyPrefs() {
@@ -389,6 +435,8 @@ export class WorldView {
       const tx = b.ruin ? this.ruinTex : b.type === 'mill' && this.millHollow ? this.millHollow : b.type === 'wonder' ? this.variant(`wonder${b.stage ?? 1}`) ?? this.bt.wonder : (lvl > 1 && this.variant(`${b.type === 'keep' ? 'keep' : 'cottage'}${lvl}`)) || this.bt[b.type];
       if (!tx) continue;
       const [sh, sp] = this.buildingSprite(b.ruin ? 'cottage' : b.type, tx, b.x, b.y);
+      const key = `${b.x},${b.y}`;
+      if (this.drops.has(key)) { this.dropping = this.dropping.filter((d) => d.key !== key); this.dropping.push({ key, sp, sh, y: sp.y, sx: sp.scale.x, sy: sp.scale.y }); }
       if (this.season === 3) sp.tint = 0xe4ebf3;
       this.buildingSprites.push(sh, sp);
       if (!b.ruin && (b.type !== 'mill' || this.millHollow)) life.push({ type: b.type, sprite: sp });

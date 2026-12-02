@@ -4,6 +4,7 @@ import '@fontsource/alegreya-sans/800.css';
 import '@fontsource/cinzel/700.css';
 import '@fontsource/cormorant-garamond/500-italic.css';
 import './ui/style.css';
+import './ui/forge.css';
 import icons from './ui/icons.svg.html?raw';
 import { BUILD, CATEGORIES, CLEAR_COST, Category, UPGRADE_COST, WONDER_COST, bedsOf, builds, MINE, MUSHROOMS, TIERS, TRADE_FOOD, nextTier, tierOf, tierRank } from './game/catalog';
 import { BuildingType, openDoor, tileAt } from './game/map';
@@ -31,6 +32,7 @@ import { showHall, hallHasRealms } from './hall';
 import { DIRECT, FOUND, POINTER, SEED, adoptRow, isRace, metaFor, retire, saveKeyFor, session, store, thumbKeyFor } from './realms';
 import { AUTOSAVES, Graphics, TEXT_SIZES, VOLUMES, onPrefs, prefs, setPref } from './prefs';
 import { Sfx, audioState, play, setScene, unlock, warm } from './audio';
+import { coinsTo, floatText, roll } from './ui/juice';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const $$ = (s: string) => [...document.querySelectorAll<HTMLElement>(s)];
@@ -414,6 +416,8 @@ renderTabs();
 const DEEP_ART: Partial<Record<Tool, string>> = { mshaft: 'deep_mine', mhall: 'deep_farm', ore: 'deep_ore', gems: 'deep_gems', sdoor: 'deep_door' };
 const art = (k: Tool) => (k === 'road' ? (inDeep(s) ? 'art/dwarves_t_ground.jpg' : `art/${RACE}_t_road.jpg`) : DEEP_ART[k] ? `art/${DEEP_ART[k]}.webp` : `art/${RACE}_b_${k}.webp`);
 const isLocked = (k: Tool) => { const d = D(k); return !!d.tier && tierRank(tierOf(s.people)) < tierRank(d.tier); };
+/** The first sentence of what a building does, for the line under its name on its card. */
+const blurb = (does: string) => does.split(/(?<=\.)\s/)[0];
 function renderCards() {
   $$('[data-tab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
   const deep = inDeep(s);
@@ -421,10 +425,10 @@ function renderCards() {
     && (tab === 'village' ? k !== 'road' : D(k).cat === tab || (deep && tab === 'deep' && k !== 'road')));
   $('#bcards').innerHTML = items.map((k) => {
     const d = D(k), locked = isLocked(k), poor = !locked && s.gold < d.cost;
-    const price = locked ? ico('lock') + d.tier : ico('coin') + d.cost;
-    const card = `<button class="bcard${locked ? ' locked' : ''}${poor ? ' poor' : ''}" data-b="${k}" aria-pressed="${tool === k && !bridging}" title="${d.does}"><img src="${art(k)}" alt=""><b>${d.name}</b><span>${price}</span></button>`;
+    const price = locked ? ico('lock') + 'Unlocks at ' + d.tier : ico('coin') + d.cost;
+    const card = `<button class="bcard${locked ? ' locked' : ''}${poor ? ' poor' : ''}" data-b="${k}" aria-pressed="${tool === k && !bridging}" title="${d.does}"><img src="${art(k)}" alt="" loading="lazy"><b>${d.name}</b><span>${price}</span><em>${blurb(d.does)}</em></button>`;
     // Bridges are roads laid over the river, so their card sits beside Road and starts the same drag.
-    return k === 'road' && !deep ? card + `<button class="bcard${s.gold < BRIDGE_COST ? ' poor' : ''}" data-b="bridge" aria-pressed="${tool === 'road' && bridging}" title="Carries a road over the river, straight from bank to bank."><img src="art/${RACE}_b_bridge.webp" alt=""><b>Bridge</b><span>${ico('coin')}${BRIDGE_COST} a tile</span></button>` : card;
+    return k === 'road' && !deep ? card + `<button class="bcard${s.gold < BRIDGE_COST ? ' poor' : ''}" data-b="bridge" aria-pressed="${tool === 'road' && bridging}" title="Carries a road over the river, straight from bank to bank."><img src="art/${RACE}_b_bridge.webp" alt=""><b>Bridge</b><span>${ico('coin')}${BRIDGE_COST} a tile</span><em>Carries a road over the river.</em></button>` : card;
   }).join('');
   $$('[data-b]').forEach((b) => (b.onclick = () => {
     if (b.dataset.b === 'bridge') { const on = !(tool === 'road' && bridging); setTool(on ? 'road' : null, on); return; }
@@ -586,9 +590,11 @@ const toolHooks = {
 
 function build(t: BuildingType, x: number, y: number) {
   const why = whyNot(s, t, x, y);
-  const ch = why ? null : placeBuilding(s, t, x, y, undo);
+  const gold0 = s.gold, ch = why ? null : placeBuilding(s, t, x, y, undo);
   if (!ch) { toast(why || 'Can’t build there'); play('ui_error'); return; }
   play(buildSound(t));
+  (ch.deep ? deepView : land)?.dropAt(x, y);
+  if (s.gold < gold0) floatText(goldChip(), `−${fmt(gold0 - s.gold)}`);
   pending = null;
   $<HTMLButtonElement>('#pbOk').disabled = true;
   hint(isBrowser() ? 'Click to build another, or Esc to stop.' : 'Tap to place another, or ✕ when done.');
@@ -653,7 +659,10 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 
+/** The treasury chip in view: the HUD's, or the build menu's when the menu covers the HUD. */
+const goldChip = () => $<HTMLElement>('[data-stat=gold]');
 function month() {
+  const gold0 = s.gold;
   const tier0 = tierOf(s.people), sn0 = season(s), fear0 = s.mood, rite0 = s.rite && s.rite.until > s.month ? s.rite.kind : null, away0 = !!s.warband;
   const r = stepMonth(s);
   fc = forecast();
@@ -696,6 +705,7 @@ function month() {
   sound();
   land?.setTown(s.people, sn1);
   hud();
+  if (s.gold - gold0 >= 1) coinsTo(goldChip(), Math.round((s.gold - gold0) / 15));
   if (sheet && sheet !== 'saves') renderSheet();
   if (isBrowser() || !$('#build').hidden) renderCards();
 }
@@ -719,9 +729,9 @@ $('#speedBtn').onclick = () => setSpeed(s.paused ? 1 : s.speed === 3 ? 0 : ((s.s
 
 /* ---------- HUD ---------- */
 function hud() {
-  $('#sGold').textContent = fmt(s.gold);
-  $('#bGold').textContent = fmt(s.gold);
-  $('#sPeople').textContent = fmt(s.people);
+  roll($('#sGold'), Math.round(s.gold));
+  roll($('#bGold'), Math.round(s.gold));
+  roll($('#sPeople'), Math.round(s.people));
   $('#sFood').textContent = pct(fc.food.fed);
   $('#sMood').textContent = `${s.mood}%`;
   $('[data-stat=gold]').classList.toggle('bad', s.gold < 0);
