@@ -450,7 +450,7 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;user-
 .hhero{position:relative;padding:calc(16px + env(safe-area-inset-top,0px)) max(5vw,16px) clamp(24px,4vw,44px);background:#120c08 url(/art/hall_bg.jpg) center 40%/cover no-repeat;overflow:hidden}
 .hhero::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,9,5,.15),rgba(14,9,5,.35) 55%,#16100b)}
 .hhero>*{position:relative}
-.htop{display:flex;justify-content:flex-end;gap:8px;min-height:44px}
+.htop{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}
 .hchip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:22px;background:rgba(20,13,8,.72);border:1px solid rgba(255,230,180,.18);font-size:calc(15px*var(--tz));color:var(--parch)}
 .hchip i.ok{width:9px;height:9px;border-radius:50%;background:var(--goodL)}
 .hlogo,.llogo{display:grid;justify-items:center;margin:0 auto;max-width:980px}
@@ -525,3 +525,4 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;user-
 .hpanel .hd h3{margin:0;font:700 calc(22px*var(--tz)) Cinzel,serif}
 .hpanel .bd{overflow-y:auto;padding:8px 20px 20px;display:flex;flex-direction:column;gap:14px;overscroll-behavior:contain}
 .hpanel .slab{margin-top:6px;color:var(--goldL)}
+.htop .hchip:first-child{max-width:calc(100% - 56px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
