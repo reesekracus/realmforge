@@ -20,12 +20,16 @@ for (const [who, opts] of [['laptop', { viewport: { width: 1440, height: 900 }, 
   page.on('response', (res) => res.status() >= 400 && errs.push(`${who}: ${res.status()} ${res.url()}`));
   await page.goto(base);
   await page.waitForSelector('#race');
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${out}/forge_${who}_race.png` });
+  check(await page.$$eval('#race img[src*="crests/"]', (els) => els.length >= 4 && els.every((e) => e.complete && e.naturalWidth > 0)), `${who}: each people has its painted crest`);
   await page.click(who === 'laptop' ? '.rcard[data-r=humans]' : '.crest[data-r=humans]').catch(() => {});
   await page.click('#rGo');
   await page.waitForSelector('#loading.done', { timeout: 120000 }); await page.waitForTimeout(1500);
-  await page.evaluate(() => { const R = window.realmforge; R.state.guide = -1; for (let k = 0; k < 10; k++) R.month(); });
+  await page.evaluate(() => { const R = window.realmforge; R.state.guide = -1; if (R.state.threats) { R.state.threats.level = 'peaceful'; R.state.threats.list = []; } for (let k = 0; k < 10; k++) R.month(); });
   for (let i = 0; i < 4 && await page.isVisible('#cardS'); i++) { await page.click('#cardOk'); await page.waitForTimeout(300); }
   await page.waitForTimeout(800);
+  if (await page.isVisible('#info')) await page.click('#infoClose');
   // Frames carry the stone and the bronze corners.
   const bg = await page.$eval('#dock', (e) => getComputedStyle(e).backgroundImage + '|' + getComputedStyle(document.querySelector('.chip')).backgroundImage);
   check(/stone\.webp/.test(bg), `${who}: chips are cut stone`);
@@ -37,6 +41,7 @@ for (const [who, opts] of [['laptop', { viewport: { width: 1440, height: 900 }, 
   await page.waitForTimeout(1600);
   await page.screenshot({ path: `${out}/forge_${who}_city.png` });
   // The build menu, with locked cards and a line on what each does.
+  if (await page.isVisible('#info')) await page.click('#infoClose');
   if (who === 'phone') await page.click('#buildBtn');
   await page.waitForTimeout(500);
   const cards = await page.$$eval('#bcards .bcard', (els) => els.map((e) => [e.classList.contains('locked'), e.querySelector('em')?.textContent ?? '']));
@@ -59,6 +64,8 @@ for (const [who, opts] of [['laptop', { viewport: { width: 1440, height: 900 }, 
   await page.click('#setBtn'); await page.click('#hallBtn');
   await page.waitForSelector('#hall .hcard', { timeout: 30000 }); await page.waitForTimeout(1500);
   await page.screenshot({ path: `${out}/forge_${who}_hall.png` });
+  check(await page.$$eval('#hall img.hstd', (els) => els.length > 0 && els.every((e) => e.complete && e.naturalWidth > 0)), `${who}: Hall cards carry their people's banner`);
+  check(await page.$$eval('img.pi', (els) => els.every((e) => e.naturalWidth > 0)), `${who}: painted icons load`);
   const wide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   check(wide, `${who}: no sideways scroll`);
   await page.click('#hSet'); await page.waitForTimeout(500);

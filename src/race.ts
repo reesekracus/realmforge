@@ -6,8 +6,8 @@
 import { INFO } from './game/peoples';
 import { RACES, Race } from './game/races';
 import { menuMusic, unlock } from './audio';
+import { ico } from './ui/icons';
 
-const ico = (n: string, c = 'i') => `<svg class="${c}"><use href="#i-${n}"/></svg>`;
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const art = (r: Race) => `art/${r}_art.jpg`;
 
@@ -27,7 +27,7 @@ export function showRaceSelect(opt: { back?: string; start?: Race } = {}): Promi
     <div class="bgart" id="rBg"></div>
     <div class="topbar">${opt.back ? `<button class="round" id="raceBack" aria-label="${esc(opt.back)}">${ico('left')}</button>` : ''}<span class="pill cap">Choose your people</span></div>
     <div class="body">
-      <div class="rcards" role="group" aria-label="Races">${RACES.map((r) => `<button class="rcard" data-r="${r}"><div class="frame"><img src="${art(r)}" alt=""></div><b>${INFO[r].realm}</b><span>${INFO[r].tag} · ${INFO[r].theme}</span></button>`).join('')}</div>
+      <div class="rcards" role="group" aria-label="Races">${RACES.map((r) => `<button class="rcard" data-r="${r}"><div class="frame"><img src="${art(r)}" alt=""></div><img class="rstd" src="art/crests/standard_${r}.webp" alt=""><b>${INFO[r].realm}</b><span>${INFO[r].tag} · ${INFO[r].theme}</span></button>`).join('')}</div>
       <div class="rdetail">
         <div>
           <div class="rtag" id="rTag"></div>
@@ -37,7 +37,7 @@ export function showRaceSelect(opt: { back?: string; start?: Race } = {}): Promi
         <div>
           <div class="traits" id="rTraits"></div>
           <div class="terrain">${ico('pin', 'i s')}<span id="rTerrain"></span></div>
-          <div class="crests" role="group" aria-label="Races">${RACES.map((r) => `<button class="crest" data-r="${r}"><i style="background-image:url(${art(r)})"></i>${INFO[r].tag}</button>`).join('')}</div>
+          <div class="crests" role="group" aria-label="Races">${RACES.map((r) => `<button class="crest" data-r="${r}"><img src="art/crests/${r}.webp" alt="">${INFO[r].tag}</button>`).join('')}</div>
           <button class="btn race wide" id="rGo"></button>
           <p class="hint kbdtip" style="margin:0">Keys: <span class="kbd">←</span> <span class="kbd">→</span> change people, <span class="kbd">Enter</span> to found.</p>
         </div>
