@@ -7,7 +7,7 @@ const [file, r] = process.argv.slice(2);
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const ctx = await b.newContext({ ...devices['iPhone 13'] });
 const g = JSON.parse(readFileSync(file, 'utf8')); g.guide = -1;
-await ctx.addInitScript(([k, v, r]) => { try { localStorage.setItem('realmforge.localOnly', '1'); localStorage.setItem(k, v); localStorage.setItem('realmforge.race', r); } catch {} }, ['realmforge.save.v1' + (r === 'humans' ? '' : '.' + r), JSON.stringify(g), r]);
+await ctx.addInitScript(([k, v, r]) => { try { localStorage.setItem('realmforge.hall', 'skip'); localStorage.setItem('realmforge.localOnly', '1'); localStorage.setItem(k, v); localStorage.setItem('realmforge.race', r); } catch {} }, ['realmforge.save.v1' + (r === 'humans' ? '' : '.' + r), JSON.stringify(g), r]);
 const page = await ctx.newPage();
 const t0 = Date.now();
 await page.goto(base); await page.waitForSelector('#loading.done', { timeout: 120000 });

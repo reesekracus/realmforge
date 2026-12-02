@@ -40,7 +40,7 @@ for (const [name, opts] of [
   const ctx = await browser.newContext(opts);
   const page = await ctx.newPage();
   // These checks play on this device only; e2e/saves.mjs covers the login and cloud saves.
-  await ctx.addInitScript(() => { localStorage.setItem('realmforge.localOnly', 'true'); localStorage.setItem('realmforge.start', 'hamlet'); });
+  await ctx.addInitScript(() => { localStorage.setItem('realmforge.hall', 'skip'); localStorage.setItem('realmforge.localOnly', 'true'); localStorage.setItem('realmforge.start', 'hamlet'); });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });

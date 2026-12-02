@@ -13,7 +13,7 @@ const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-un
 const ctx = await b.newContext({ ...devices['Pixel 5'] });
 const g = JSON.parse(readFileSync(file, 'utf8')); g.guide = -1; g.speed = 3; g.paused = false;
 await ctx.addInitScript(([k, v, r]) => {
-  try { localStorage.setItem('realmforge.localOnly', '1'); if (!localStorage.getItem('rf.seeded')) { localStorage.setItem(k, v); localStorage.setItem('rf.seeded', '1'); } localStorage.setItem('realmforge.race', r); } catch { /* blocked */ }
+  try { localStorage.setItem('realmforge.hall', 'skip'); localStorage.setItem('realmforge.localOnly', '1'); if (!localStorage.getItem('rf.seeded')) { localStorage.setItem(k, v); localStorage.setItem('rf.seeded', '1'); } localStorage.setItem('realmforge.race', r); } catch { /* blocked */ }
   // Long tasks and the cost of each month, gathered inside the page.
   window.__perf = { long: [] };
   new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__perf.long.push(Math.round(e.duration)); }).observe({ type: 'longtask', buffered: true });

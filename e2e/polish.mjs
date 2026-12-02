@@ -13,7 +13,7 @@ const errs = [];
 async function open(ctxOpt, prefs = {}) {
   const ctx = await b.newContext(ctxOpt);
   await ctx.addInitScript(([k, v, r, p]) => {
-    try { localStorage.setItem('realmforge.localOnly', '1'); localStorage.setItem(k, v); localStorage.setItem('realmforge.race', r); localStorage.setItem('realmforge.prefs.v1', p); } catch { /* blocked */ }
+    try { localStorage.setItem('realmforge.hall', 'skip'); localStorage.setItem('realmforge.localOnly', '1'); localStorage.setItem(k, v); localStorage.setItem('realmforge.race', r); localStorage.setItem('realmforge.prefs.v1', p); } catch { /* blocked */ }
   }, ['realmforge.save.v1' + (race === 'humans' ? '' : '.' + race), JSON.stringify(g), race, JSON.stringify(prefs)]);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errs.push(e.message));

@@ -27,7 +27,7 @@ const placeIt = (p, tool) => p.evaluate((t) => {
 for (const r of (process.env.ONLY ?? 'humans,elves,dwarves,orcs').split(',')) {
   const phone = r !== 'elves';
   const ctx = await b.newContext(phone ? { ...devices['iPhone 13'] } : { viewport: { width: 1440, height: 900 } });
-  await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.localOnly', '1'); } catch { /* blocked */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.hall', 'skip'); localStorage.setItem('realmforge.localOnly', '1'); } catch { /* blocked */ } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errs.push(`${r}: ${e.message}`));
   await page.goto(base); await page.waitForSelector('#race');
@@ -71,7 +71,7 @@ for (const r of (process.env.ONLY ?? 'humans,elves,dwarves,orcs').split(',')) {
 // Credits, install and offline play, on a phone.
 {
   const ctx = await b.newContext({ ...devices['Pixel 7'] });
-  await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.localOnly', '1'); } catch { /* blocked */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.hall', 'skip'); localStorage.setItem('realmforge.localOnly', '1'); } catch { /* blocked */ } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errs.push(`install: ${e.message}`));
   await page.goto(base); await page.waitForSelector('#race');

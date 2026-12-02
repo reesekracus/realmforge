@@ -13,7 +13,7 @@ const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-un
 const errs = [];
 async function open(kind) {
   const ctx = await b.newContext(kind === 'phone' ? { ...devices['iPhone 13'], deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-  await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.localOnly', '1'); localStorage.setItem('realmforge.start', 'hamlet'); } catch { /* blocked */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.hall', 'skip'); localStorage.setItem('realmforge.localOnly', '1'); localStorage.setItem('realmforge.start', 'hamlet'); } catch { /* blocked */ } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errs.push(`${kind}: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errs.push(`${kind}: ${m.text()}`));
