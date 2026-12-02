@@ -1,0 +1,163 @@
+/* THE FORGED KIT: stone and bronze (Greg's pick, 2026-12-02)
+   IDEA every panel is a slab of cut grey stone bound in aged bronze, with cast corner brackets;
+        reading surfaces are parchment laid on the stone; the main action is carved ivory leaf
+   Loaded after style.css: it re-dresses the same elements, so layout stays as it was. */
+:root{
+  --gold:#B98245;--goldL:#E6BE7E;
+  --bzA:#3a240e;--bzB:#a7743a;--bzC:#e2b56a;--bzGlow:rgba(255,226,170,.22);
+  --leafA:#f4ead2;--leafB:#c7b48a;--leafC:#6d5b3a;--verd:#8fc0a2;
+  --stoneTint:linear-gradient(rgba(16,16,20,.62),rgba(16,16,20,.62));
+  --stone:var(--stoneTint),url(/art/ui/stone.webp) center/352px;
+  --stoneDeep:linear-gradient(rgba(12,11,13,.74),rgba(12,11,13,.74)),url(/art/ui/stone.webp) center/352px;
+  --plate:linear-gradient(180deg,rgba(255,236,190,.2),rgba(40,22,6,.12) 50%,rgba(30,16,4,.38)),url(/art/ui/bronze.webp) center/256px;
+  --parchTex:linear-gradient(rgba(255,246,220,.08),rgba(90,60,20,.1)),url(/art/ui/parch.webp) center/288px;
+  --cs:30px;
+  --cnr:url(/art/ui/c_tl.webp) left top/calc(var(--cs)*.92) var(--cs) no-repeat,url(/art/ui/c_tr.webp) right top/calc(var(--cs)*.92) var(--cs) no-repeat,url(/art/ui/c_bl.webp) left bottom/calc(var(--cs)*.92) var(--cs) no-repeat,url(/art/ui/c_br.webp) right bottom/calc(var(--cs)*.92) var(--cs) no-repeat;
+  /* the bronze rim: dark edge, bright band, dark edge, then a drop shadow */
+  --rim:0 0 0 1.5px var(--bzA),0 0 0 3.5px var(--bzB),0 0 0 4.5px var(--bzA);
+  --rimS:0 0 0 1px var(--bzA),0 0 0 2.5px var(--bzB),0 0 0 3.5px var(--bzA);
+  --inShade:inset 0 1px 0 var(--bzGlow),inset 0 10px 22px rgba(0,0,0,.45);
+}
+
+/* ---------- frames: the stone slab bound in bronze ---------- */
+.sheet,.hpanel,.card.dark,.placebar,#loading,.htoast,.ovl,#login .panel,.hcont{
+  background:var(--cnr),var(--stoneDeep);
+  border:0;box-shadow:var(--inShade),var(--rim),0 10px 26px rgba(0,0,0,.55);
+}
+.sheet{border-radius:22px 22px 0 0}
+#app.browser .sheet:not(#build),.hpanel,.card.dark,.placebar,.htoast,.ovl,#loading{border-radius:16px}
+#app.browser #build{border-radius:0;box-shadow:var(--inShade),inset -2px 0 0 var(--bzA),inset -4px 0 0 var(--bzB),inset -5px 0 0 var(--bzA),6px 0 22px rgba(0,0,0,.45)}
+#app.browser #login .panel{border-radius:0;box-shadow:var(--inShade),inset 2px 0 0 var(--bzA),inset 4px 0 0 var(--bzB),inset 5px 0 0 var(--bzA)}
+#login .panel{border-radius:24px 24px 0 0}
+.sheet .grab{width:56px;height:6px;background:linear-gradient(90deg,var(--bzA),var(--bzC),var(--bzA));opacity:.85}
+/* titles read as engraved plaques */
+.sheet .hd h3,.hpanel .hd h3,.panel h2,.card.dark h3,.hhead h2,.hnew h3{color:var(--leafA);text-shadow:0 1px 0 rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.4);letter-spacing:.04em}
+.sheet .hd,.hpanel .hd{position:relative}
+.sheet .hd::after,.hpanel .hd::after{content:"";position:absolute;left:24px;right:24px;bottom:-4px;height:2px;background:linear-gradient(90deg,transparent,rgba(226,181,106,.55),transparent)}
+.hpanel .hd{border-bottom:0}
+.row,.opt,.vol,.slot,.adv,.drow{border-bottom-color:rgba(226,181,106,.16)}
+.tip{background:rgba(10,9,8,.45);border:1px solid rgba(226,181,106,.28)}
+
+/* the top bar in a browser: a stone lintel with a bronze band beneath */
+#app.browser .topstrip{background:var(--stoneDeep);border-bottom:0;box-shadow:inset 0 -1.5px 0 var(--bzA),inset 0 -3.5px 0 var(--bzB),inset 0 -4.5px 0 var(--bzA),0 6px 18px rgba(0,0,0,.45)}
+
+/* ---------- small stone pieces: chips, banner, crier, need ---------- */
+.chip,.banner,.need,.legendbox,.layersw,.hchip{background:var(--stone);border:0;box-shadow:inset 0 1px 0 var(--bzGlow),var(--rimS),0 4px 10px rgba(0,0,0,.5)}
+.chip .i{color:var(--bzC)}
+.chip:hover{border:0;filter:brightness(1.12)}
+.banner i{box-shadow:0 0 0 2px var(--bzC),0 0 0 4px var(--bzA)}
+.banner b{font-family:Cinzel,serif;color:var(--leafA);letter-spacing:.02em}
+.need .tr{box-shadow:inset 0 1px 2px #000,0 0 0 1px var(--bzB)}
+/* reading surfaces: parchment */
+.crier,.toast,.bcard,.card:not(.dark),.hsheet{background:var(--parchTex);color:var(--ink)}
+.crier{border:0;box-shadow:inset 0 0 14px rgba(90,55,15,.4),var(--rimS),0 4px 12px rgba(0,0,0,.45)}
+.crier.danger{background:linear-gradient(rgba(190,60,30,.16),rgba(190,60,30,.16)),var(--parchTex)}
+.crier.danger .b{background:radial-gradient(circle at 35% 30%,#ec8a6a,#b3412e 55%,#5e170c)}
+.crier .b{background:radial-gradient(circle at 35% 30%,#ffe7a6,#c98a26 55%,#6a3f0c);color:#3a2208;box-shadow:0 2px 4px rgba(0,0,0,.45)}
+.crier small{color:#6b4a1d}
+.toast{border:0;box-shadow:inset 0 0 14px rgba(90,55,15,.4),var(--rimS),0 8px 22px rgba(0,0,0,.5)}
+.toast button{background:var(--plate);color:var(--leafA);box-shadow:inset 0 1px 0 var(--bzGlow),0 0 0 1px var(--bzA);text-shadow:0 1px 0 rgba(0,0,0,.8)}
+.card:not(.dark){border:0;box-shadow:inset 0 0 22px rgba(90,55,15,.45),var(--rim),0 14px 30px rgba(0,0,0,.55)}
+.hsheet{color:var(--ink)}
+.hsheet p{color:var(--inkS)}
+
+/* ---------- buttons: carved leaf for the main action, bronze plate for the rest ---------- */
+.btn,.ibtn,.fab,.tabs button,.sq,.seg button,.hfilt button,.layersw button,.ovl button{transition:transform .08s ease,filter .15s}
+.btn:active,.ibtn:active,.fab:active,.tabs button:active,.sq:active,.bcard:active,.chip:active,.banner:active,.crier:active,.hfilt button:active{transform:translateY(1px) scale(.96);filter:brightness(.92)}
+.btn:hover,.ibtn:hover,.fab:hover,.sq:hover{filter:brightness(1.08)}
+.btn.pri{color:#24170a;background:linear-gradient(180deg,var(--leafA),var(--leafB) 48%,var(--leafC));box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -3px 5px rgba(0,0,0,.28),var(--rimS),0 5px 9px rgba(0,0,0,.5);text-shadow:0 1px 0 rgba(255,255,255,.35)}
+.btn.sec,.toast button{border:0}
+.btn.sec{color:var(--parch);background:var(--plate);box-shadow:inset 0 1px 0 var(--bzGlow),inset 0 -3px 5px rgba(0,0,0,.45),var(--rimS),0 4px 8px rgba(0,0,0,.5);text-shadow:0 1px 0 rgba(0,0,0,.8)}
+.btn.danger{background:linear-gradient(180deg,#e0846a,#b3412e 50%,#6e1d10);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),var(--rimS),0 4px 8px rgba(0,0,0,.5);text-shadow:0 1px 0 rgba(0,0,0,.6)}
+.hcard .act .del{color:#ffc2b0}
+.btn.race{box-shadow:inset 0 1px 0 rgba(255,255,255,.3),var(--rimS),0 5px 10px rgba(0,0,0,.45);border:0}
+.btn.ghost{text-shadow:0 1px 0 rgba(0,0,0,.8)}
+.ibtn{background:var(--plate);border:0;color:var(--leafA);box-shadow:inset 0 1px 0 var(--bzGlow),inset 0 -3px 5px rgba(0,0,0,.4),var(--rimS),0 4px 8px rgba(0,0,0,.5)}
+.ibtn .i{filter:drop-shadow(0 1px 0 rgba(0,0,0,.7))}
+.ibtn[aria-pressed=true],.layer button[aria-pressed=true],.seg button[aria-pressed=true],.ovl button[aria-pressed=true],.tabs button[aria-pressed=true]{color:#24170a;background:linear-gradient(180deg,var(--leafA),var(--leafB) 50%,var(--leafC));text-shadow:0 1px 0 rgba(255,255,255,.35)}
+.tabs button[aria-pressed=true] .i{color:#24170a}
+/* the dock: round bronze bosses, and the Build button a big carved leaf boss */
+.dock .ibtn{border-radius:50%;background:radial-gradient(circle at 35% 30%,var(--bzC),var(--bzB) 45%,var(--bzA));color:#f6ecd8}
+.dock .it{text-shadow:0 1px 2px rgba(0,0,0,.9)}
+.fab{border:0;color:#2a1a08;background:radial-gradient(circle at 35% 30%,var(--leafA),var(--leafB) 45%,var(--leafC));box-shadow:inset 0 2px 0 rgba(255,255,255,.5),0 0 0 2px var(--bzA),0 0 0 4.5px var(--bzB),0 0 0 6px var(--bzA),0 6px 14px rgba(0,0,0,.6)}
+.fab[aria-pressed=true]{background:radial-gradient(circle at 35% 30%,#fff8e8,var(--leafA) 45%,var(--leafB))}
+#app:not(.browser) .dock{background:linear-gradient(180deg,transparent,rgba(12,11,13,.7) 40%,rgba(12,11,13,.9))}
+#app.browser .dock{background:var(--stone);border:0;box-shadow:inset 0 1px 0 var(--bzGlow),var(--rim),0 8px 22px rgba(0,0,0,.55)}
+.sq.no{background:var(--plate);border:0;box-shadow:inset 0 1px 0 var(--bzGlow),var(--rimS)}
+.sq.yes{background:linear-gradient(180deg,#a8d6b9,var(--verd) 45%,#3f6e55);color:#10201a;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),var(--rimS);text-shadow:0 1px 0 rgba(255,255,255,.3)}
+.seg,.switch,.layer{background:rgba(10,9,8,.55);border:0;box-shadow:inset 0 1px 3px rgba(0,0,0,.7),0 0 0 1px rgba(226,181,106,.3)}
+.tog[aria-pressed=true]::before{background:linear-gradient(180deg,#a8d6b9,#4f8a69);border-color:#3f6e55}
+.tog::before{border-color:rgba(226,181,106,.35);background:rgba(10,9,8,.6)}
+.tog::after{background:radial-gradient(circle at 35% 30%,var(--bzC),var(--bzB) 50%,var(--bzA));box-shadow:0 1px 3px rgba(0,0,0,.6)}
+input[type=range]{accent-color:var(--bzB)}
+.field,.code input{background:rgba(10,9,8,.6);border-color:rgba(226,181,106,.35)}
+.round,.pill{background:var(--stone);box-shadow:var(--rimS),0 3px 8px rgba(0,0,0,.45)}
+
+/* ---------- the build menu ---------- */
+.tabs button{background:var(--plate);border:0;color:var(--leafA);box-shadow:inset 0 1px 0 var(--bzGlow),inset 0 -3px 5px rgba(0,0,0,.4),var(--rimS);text-shadow:0 1px 0 rgba(0,0,0,.8)}
+.tabs{padding:5px 18px 6px}
+.tabs button .i{color:var(--bzC)}
+.cards{gap:14px 12px}
+.bcard{position:relative;border:0;border-radius:12px;padding:8px 6px 10px;min-height:178px;justify-content:flex-start;box-shadow:inset 0 0 12px rgba(90,55,15,.4),var(--rimS),0 4px 9px rgba(0,0,0,.45);transition:transform .15s ease,filter .15s}
+.bcard img{height:78px;filter:drop-shadow(0 4px 4px rgba(0,0,0,.35))}
+.bcard b{color:#2b1f12;font-family:Cinzel,serif;font-size:calc(14px*var(--tz));letter-spacing:.01em}
+.bcard span{font-weight:800;color:#5a3d14}
+.bcard span .i{color:#9a6a1e}
+.bcard em{font-style:normal;font-size:calc(12.5px*var(--tz));line-height:1.2;color:#5d4a33;text-align:center;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px}
+.bcard:hover{filter:brightness(1.05)}
+.bcard[aria-pressed=true]{background:linear-gradient(rgba(255,250,235,.25),rgba(255,250,235,.25)),var(--parchTex);border:0;padding:8px 6px 10px;box-shadow:inset 0 0 12px rgba(90,55,15,.3),0 0 0 2px var(--bzA),0 0 0 5px var(--bzC),0 0 0 6px var(--bzA),0 0 18px rgba(226,181,106,.55);transform:translateY(-2px)}
+.bcard.locked{opacity:1;filter:grayscale(.85) brightness(.72) contrast(.95)}
+.bcard.locked img{opacity:.75}
+.bcard.locked span{color:#3e2f20}
+.bcard.poor span{color:#9a2b18}
+#app.browser .bcard{min-height:170px}
+#app.browser .cards{gap:12px 10px;padding:0 20px}
+@media (max-width:380px){.bcard em{-webkit-line-clamp:2}}
+
+/* ---------- the Hall of Realms ---------- */
+#hall{background:#141214}
+.hhero::before{background:linear-gradient(180deg,rgba(14,12,14,.15),rgba(14,12,14,.35) 55%,#141214)}
+.hcont{border-radius:16px}
+.hcont img{box-shadow:0 0 0 2px var(--bzB),0 0 0 3px var(--bzA),0 4px 8px rgba(0,0,0,.6)}
+.hcont b{color:var(--leafA)}
+.hcard{position:relative;background:var(--stone);border:0;overflow:visible;border-radius:14px;box-shadow:var(--inShade),var(--rim),0 12px 26px rgba(0,0,0,.5)}
+.hcard .th{border-radius:12px 12px 0 0;overflow:hidden;box-shadow:inset 0 -2px 0 var(--bzB)}
+.hcard::after{content:"";position:absolute;inset:-5px;pointer-events:none;z-index:2;background:var(--cnr);--cs:34px;filter:drop-shadow(0 2px 2px rgba(0,0,0,.6))}
+.hcard .nm h3{color:var(--leafA);text-shadow:0 1px 0 rgba(0,0,0,.85)}
+.hcard .st{border-color:rgba(226,181,106,.2)}
+.hcard .tier{color:var(--bzC);border-color:rgba(226,181,106,.45)}
+.pips i.on{background:linear-gradient(90deg,var(--bzC),var(--bzB))}
+.hnew{border:0;background:var(--cnr),radial-gradient(circle at 50% 30%,rgba(60,56,52,.35),rgba(10,9,10,.6) 75%),url(/art/ui/stone.webp) center/352px;box-shadow:var(--inShade),var(--rim),0 12px 26px rgba(0,0,0,.5)}
+.hnew .sig i{border-color:var(--bzB)}
+.hfilt button{border:0;background:rgba(10,9,8,.5);box-shadow:0 0 0 1px rgba(226,181,106,.3)}
+.hfilt button[aria-pressed=true]{background:var(--plate);color:var(--leafA);box-shadow:inset 0 1px 0 var(--bzGlow),var(--rimS)}
+.hchip{border:0}
+.htoast .bar{background:linear-gradient(90deg,var(--bzA),var(--bzC))}
+
+/* ---------- motion ---------- */
+@keyframes rise{from{translate:0 34px;opacity:0}}
+@keyframes sink{from{translate:0 -10px;opacity:0}}
+@keyframes popIn{from{scale:.9;opacity:0}60%{scale:1.02}}
+@keyframes fade{from{opacity:0}}
+.sheet:not([hidden]),.placebar:not([hidden]){animation:rise .34s cubic-bezier(.2,.9,.25,1.12)}
+#app.browser #build{animation:none}
+.scrim:not([hidden]){animation:fade .2s ease}
+.scrim:not([hidden])>.card,.hveil>.card,.hveil>.hpanel{animation:popIn .3s cubic-bezier(.2,.9,.3,1.2)}
+.toast:not([hidden]),.htoast{animation:sink .25s ease-out}
+.ovl:not([hidden]){animation:rise .22s ease-out}
+.hgrid.intro>*{animation:rise .5s cubic-bezier(.2,.8,.3,1) backwards}
+.hgrid.intro>:nth-child(2){animation-delay:.07s}.hgrid.intro>:nth-child(3){animation-delay:.14s}.hgrid.intro>:nth-child(4){animation-delay:.21s}
+.hgrid.intro>:nth-child(5){animation-delay:.28s}.hgrid.intro>:nth-child(6){animation-delay:.35s}.hgrid.intro>:nth-child(n+7){animation-delay:.42s}
+.hcont{animation:rise .5s .05s cubic-bezier(.2,.8,.3,1) backwards}
+.chip.bump-up{animation:bumpUp .55s ease}
+.chip.bump-down{animation:bumpDown .5s ease}
+@keyframes bumpUp{35%{scale:1.1;filter:brightness(1.35) drop-shadow(0 0 8px rgba(255,214,120,.7))}}
+@keyframes bumpDown{35%{scale:.95;filter:brightness(.9) drop-shadow(0 0 6px rgba(220,80,50,.7))}}
+.fcoin{position:absolute;left:0;top:0;z-index:80;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;pointer-events:none;background:radial-gradient(circle at 35% 30%,#fff2b0,#e1a62e 45%,#7c4a0c);box-shadow:0 0 8px rgba(255,210,100,.8),inset 0 -1px 0 rgba(0,0,0,.3)}
+.ftext{position:absolute;z-index:80;pointer-events:none;font:800 calc(16px*var(--tz)) "Alegreya Sans";white-space:nowrap;text-shadow:0 1px 0 #000,0 0 6px rgba(0,0,0,.8)}
+.ftext.spent{color:#ffb39a}
+@media (prefers-reduced-motion:reduce){
+  .sheet,.placebar,.scrim,.card,.hpanel,.toast,.htoast,.ovl,.hgrid>*,.hcont,.chip{animation:none!important}
+  .fcoin,.ftext{display:none}
+}
+.still .fcoin,.still .ftext{display:none}

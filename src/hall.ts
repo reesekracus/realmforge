@@ -96,11 +96,13 @@ export function showHall(): Promise<HallChoice> {
     <main class="hwrap">
       <div class="hhead"><h2 id="hallH">Your realms<span id="hCount"></span></h2><div class="hfilt" id="hFilt" role="group" aria-label="Show realms of"></div></div>
       <p class="hint hnote" id="hNote" hidden></p>
-      <div class="hgrid" id="hGrid"></div>
+      <div class="hgrid intro" id="hGrid"></div>
     </main>
     <div id="hLayer"></div>
   </section>`);
   const root = document.getElementById('hall')!;
+  // The cards rise in one after another the first time the Hall opens, not on every redraw.
+  setTimeout(() => document.getElementById('hGrid')?.classList.remove('intro'), 1600);
   const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector(s) as T;
   const here = deviceName();
   let realms: Realm[] = gather(local.list());
