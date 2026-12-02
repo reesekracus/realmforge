@@ -16,10 +16,10 @@ import { creditsHtml } from './ui/credits';
 import { showLogin } from './login';
 import { POINTER, adoptRow, saveKeyFor, store, thumbKeyFor } from './realms';
 import { logo } from './ui/logo';
+import { ico } from './ui/icons';
 
 export type HallChoice = { play: Race } | { found: true };
 
-const ico = (n: string, c = 'i') => `<svg class="${c}"><use href="#i-${n}"/></svg>`;
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 
@@ -205,7 +205,7 @@ export function showHall(): Promise<HallChoice> {
     const I = INFO[r.race], fear = r.race === 'orcs';
     const stat = (k: string, v?: number, unit = '') => `<div><small>${k}</small><b>${v === undefined ? '—' : fmt(v) + unit}</b></div>`;
     return `<article class="hcard" data-id="${esc(r.id)}">
-      <div class="th" style="background-image:url(${r.thumb})"><span class="hrace"><i style="background:${I.acc}"></i>${I.tag}</span><span class="hsync${r.sync === 'online' ? '' : ' warn'}">${SYNC[r.sync]}</span></div>
+      <div class="th" style="background-image:url(${r.thumb})"><img class="hstd" src="art/crests/standard_${r.race}.webp" alt=""><span class="hrace">${I.tag}</span><span class="hsync${r.sync === 'online' ? '' : ' warn'}">${SYNC[r.sync]}</span></div>
       <div class="bd">
         <div class="nm"><h3>${esc(r.name)}</h3><span class="tier">${r.tier}</span></div>
         <p class="when">${dateLine(r)} · ${playedLine(r, here)}</p>
@@ -229,7 +229,7 @@ export function showHall(): Promise<HallChoice> {
     q('#hNote').hidden = online;
     q('#hNote').textContent = 'Your archive can’t be reached right now: showing the realms kept on this device.';
     q('#hGrid').innerHTML = list.map(card).join('')
-      + (filter === 'all' ? `<div class="hnew"><div class="sig">${RACES.map((x) => `<i style="background-image:url(art/${x}_art.jpg)"></i>`).join('')}</div><h3>Found a new realm</h3><p>Choose a people, hear their founding legend, and raise a hall.</p><button class="btn pri" id="hFound">Choose a people</button></div>` : '');
+      + (filter === 'all' ? `<div class="hnew"><div class="sig">${RACES.map((x) => `<img src="art/crests/${x}.webp" alt="">`).join('')}</div><h3>Found a new realm</h3><p>Choose a people, hear their founding legend, and raise a hall.</p><button class="btn pri" id="hFound">Choose a people</button></div>` : '');
   }
 
   async function refresh() {

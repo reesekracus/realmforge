@@ -33,10 +33,11 @@ import { DIRECT, FOUND, POINTER, SEED, adoptRow, isRace, metaFor, retire, saveKe
 import { AUTOSAVES, Graphics, TEXT_SIZES, VOLUMES, onPrefs, prefs, setPref } from './prefs';
 import { Sfx, audioState, play, setScene, unlock, warm } from './audio';
 import { coinsTo, floatText, roll } from './ui/juice';
+import { ico, paintIcons } from './ui/icons';
+paintIcons();
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const $$ = (s: string) => [...document.querySelectorAll<HTMLElement>(s)];
-const ico = (n: string, c = 'i') => `<svg class="${c}"><use href="#i-${n}"/></svg>`;
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 const signed = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
 const pct = (f: number) => `${Math.round(f * 100)}%`;
@@ -1598,13 +1599,13 @@ function newcomers() {
 }
 
 /* ---------- the map ---------- */
-($('#crest') as HTMLElement).style.backgroundImage = `url(art/${RACE}_art.jpg)`;
+($('#crest') as HTMLElement).style.backgroundImage = `url(art/crests/${RACE}.webp)`;
 document.querySelector<HTMLLinkElement>('link[rel=icon]')!.href = `art/${RACE}_art.jpg`;
 $('#cityName').textContent = CITY;
 $('#loading span').textContent = INFO[RACE].painting;
 if (RACE === 'orcs') {
   $('[data-stat=mood]').setAttribute('aria-label', 'Fear');
-  $('[data-stat=mood] use').setAttribute('href', '#i-fear');
+  $('[data-stat=mood] .i').outerHTML = ico('fear');
   $('[data-ovl=safety]').lastChild!.textContent = 'Fear';
   Object.assign(OVL.safety, { label: 'Under the overseers’ eyes', none: 'Beyond the overseers' });
 } else if (RACE !== 'humans') {
