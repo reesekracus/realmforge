@@ -15,7 +15,7 @@ const A = (p) => p.evaluate(() => window.realmforge.audio());
 for (const r of (process.env.ONLY ?? 'humans,elves,dwarves,orcs').split(',')) {
   const phone = r !== 'dwarves';
   const ctx = await b.newContext(phone ? { ...devices['iPhone 13'] } : { viewport: { width: 1440, height: 900 } });
-  await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.localOnly', '1'); } catch { /* blocked */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.localOnly', '1'); localStorage.setItem('realmforge.start', 'hamlet'); } catch { /* blocked */ } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errs.push(`${r}: ${e.message}`));
   page.on('response', (res) => { if (/\/audio\//.test(res.url())) audioReq.push([res.url().split('/audio/')[1], res.status()]); });

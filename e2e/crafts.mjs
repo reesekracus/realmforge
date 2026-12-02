@@ -15,7 +15,7 @@ const NEW = ['hunt', 'fishery', 'orchard', 'bakery', 'timber', 'quarry', 'post',
 const SKIP = { elves: ['timber'], orcs: ['hunt', 'barracks'] };
 for (const r of (process.env.ONLY ?? 'humans,elves,dwarves,orcs').split(',')) {
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-  await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.localOnly', '1'); } catch { /* blocked */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.localOnly', '1'); localStorage.setItem('realmforge.start', 'hamlet'); } catch { /* blocked */ } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errs.push(`${r}: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errs.push(`${r}: ${m.text()}`));
