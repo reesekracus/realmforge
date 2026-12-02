@@ -841,7 +841,7 @@ function renderSheet() {
         <div class="opt"><span>Music</span>${seg('music', VOLUMES, near(prefs.music), 'Music volume')}</div>
         <div class="opt"><span>Effects<br><span class="hint">Building, alarms and buttons.</span></span>${seg('effects', VOLUMES, near(prefs.effects), 'Effects volume')}</div>
         <div class="opt"><span>Ambience<br><span class="hint">River, birds, wind and the murmur of the town.</span></span>${seg('ambient', VOLUMES, near(prefs.ambient), 'Ambience volume')}</div>
-        <p class="hint">All music and sounds are free to use: public domain and CC0.</p></div>
+        <p class="hint">All music and sounds are free to use. Every composer is named under Credits.</p></div>
       ${installBlock()}
       <div class="sgroup"><div class="slab"><span>Display</span></div>
         <div class="opt"><span>Graphics<br><span class="hint">${prefs.graphics === 'high' ? 'Sharpest map, for newer devices.' : prefs.graphics === 'balanced' ? 'A little softer, and lighter on the phone.' : 'Softest map, for older phones.'}</span></span>${seg('graphics', [['high', 'High'], ['balanced', 'Balanced'], ['low', 'Low']], prefs.graphics, 'Graphics quality')}</div>
@@ -857,7 +857,7 @@ function renderSheet() {
     const part = (head: string, lines: [string, string][]) => `<div class="sgroup"><div class="slab"><span>${head}</span></div><div class="credits">${lines.map(([a, b]) => `<p><b>${a}</b><span>${b}</span></p>`).join('')}</div></div>`;
     body = `<div class="crhead"><b>Realmforge</b><p class="hint">A free city builder of the high-fantasy realms.</p></div>
       ${part('Art', [['Buildings, townsfolk, cards and legends', 'Painted with FLUX.1 [schnell], Black Forest Labs (Apache 2.0)'], ['Icons and frames', 'Drawn for the game']])}
-      ${part('Music', [['Twelve pieces, public domain', 'CC0 music libraries incl. FreePD, via the cc0-music-captioned collection'], ['Trimmed, faded and levelled', 'For the game']])}
+      ${part('Music', [['The Old Tower Inn and King’s Feast', 'RandomMind (CC0)'], ['Soft Mysterious Harp Loop', 'VWolfdog (CC-BY 3.0)'], ['Night Town', 'Angus Macnaughton (CC-BY 4.0)'], ['Throne Room', 'Of Far Different Nature (CC-BY 4.0)'], ['Orcs Victorious', 'Bobjt (CC0)'], ['War: Humans March', 'Bobjt and tridentkeep (CC-BY 3.0)'], ['Winter and battle music', 'Public-domain pieces incl. FreePD (CC0)']])}
       ${part('Sound', [['Effects and ambience', 'SFXMint CC0 Sound Effects (CC0 1.0)'], ['Button taps and toggles', 'SFX Kit by Wyzowl (CC0 1.0)']])}
       ${part('Type', [['Cinzel and Cinzel Decorative', 'Natanael Gama (SIL Open Font License)'], ['Cormorant Garamond', 'Christian Thalmann (SIL Open Font License)'], ['Alegreya Sans', 'Huerta Tipográfica (SIL Open Font License)']])}
       ${part('Built with', [['PixiJS', 'MIT License'], ['Vite and TypeScript', 'MIT and Apache 2.0'], ['Saves', 'Cloudflare Workers and D1']])}
