@@ -5,6 +5,7 @@
  */
 import '@fontsource/cinzel-decorative/700.css';
 import { ApiError, join, setLocalOnly } from './cloud';
+import { logo } from './ui/logo';
 
 const ico = (n: string, c = 'i') => `<svg class="${c}"><use href="#i-${n}"/></svg>`;
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -13,12 +14,13 @@ export type LoginResult = 'created' | 'signed-in' | 'local';
 
 export function showLogin(opt: { canClose?: boolean; mode?: 'create' | 'signin' } = {}): Promise<LoginResult | 'closed'> {
   const app = document.getElementById('app')!;
+  app.classList.toggle('browser', matchMedia('(min-width: 900px)').matches);
   document.getElementById('login')?.remove();
   app.insertAdjacentHTML('beforeend', `
   <section class="screen" id="login" role="dialog" aria-modal="true" aria-labelledby="lTitle">
     <div class="hero">
       <img class="scene" src="art/login.jpg" alt="" style="object-fit:cover">
-      <h1 class="wm">Realmforge</h1>
+      <h1 class="lh">${logo('llogo')}</h1>
       <p class="tag">Found a realm. Raise a city.</p>
     </div>
     <form class="panel" id="loginPanel" novalidate>

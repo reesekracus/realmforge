@@ -74,7 +74,7 @@ async function audit(page, label, tz) {
 
 const phone = { viewport: { width: 360, height: 640 }, deviceScaleFactor: shotScale, isMobile: true, hasTouch: true };
 const ctx = await b.newContext(phone);
-await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.localOnly', '1'); localStorage.setItem('realmforge.start', 'hamlet'); } catch { /* blocked */ } });
+await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.hall', 'skip'); localStorage.setItem('realmforge.localOnly', '1'); localStorage.setItem('realmforge.start', 'hamlet'); } catch { /* blocked */ } });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => errs.push(e.message));
 page.on('console', (m) => m.type() === 'error' && errs.push(m.text()));

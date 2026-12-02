@@ -12,7 +12,7 @@ for (const r of (process.env.ONLY || 'humans,elves,dwarves,orcs').split(',')) {
   const errs = [];
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
   const g = JSON.parse(readFileSync(`${src}/${r}.json`, 'utf8')); g.guide = -1; const save = JSON.stringify(g);
-  await ctx.addInitScript(([k, v, r]) => { try { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('realmforge.localOnly', '1'); localStorage.setItem(k, v); localStorage.setItem('realmforge.race', r); sessionStorage.setItem('seeded', '1'); } } catch {} }, [KEY(r), save, r]);
+  await ctx.addInitScript(([k, v, r]) => { try { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('realmforge.hall', 'skip'); localStorage.setItem('realmforge.localOnly', '1'); localStorage.setItem(k, v); localStorage.setItem('realmforge.race', r); sessionStorage.setItem('seeded', '1'); } } catch {} }, [KEY(r), save, r]);
   const page = await ctx.newPage();
   const shut = async () => { for (let i = 0; i < 3; i++) { const open = await page.evaluate(() => { const c = document.querySelector('#cardS'); return !!c && !c.hidden; }); if (!open) return; await page.evaluate(() => document.querySelector('#cardS button:last-of-type')?.click()); await page.waitForTimeout(300); } };
   page.on('pageerror', (e) => errs.push(e.message));

@@ -19,13 +19,15 @@ import {
 } from './game/state';
 import { DANGER, LEVELS, RAIDS, Threat, ThreatEvent, ThreatKind, ThreatLevel, defenceAt, reportOf, sideOf, stepThreats } from './game/threats';
 import { RAID } from './render/walkers';
-import { RACES, RULES, Race, rules } from './game/races';
+import { RULES, Race, rules } from './game/races';
 import { PathMark, WorldView } from './render/world';
 import { Rectangle } from 'pixi.js';
 import {
-  Clash, SlotMeta, SlotRow, Sync, account, fingerprint, allSaves, deleteSave, deviceName, fetchSave, local, localOnly, newSlotId, pack, saveNew, signOut, when,
+  Clash, SlotMeta, SlotRow, Sync, account, fingerprint, allSaves, deleteSave, deviceName, fetchSave, local, localOnly, pack, saveNew, signOut, when,
 } from './cloud';
 import { showLogin } from './login';
+import { showHall, hallHasRealms } from './hall';
+import { DIRECT, FOUND, POINTER, SEED, adoptRow, isRace, metaFor, retire, saveKeyFor, session, store, thumbKeyFor } from './realms';
 import { AUTOSAVES, Graphics, TEXT_SIZES, VOLUMES, onPrefs, prefs, setPref } from './prefs';
 import { Sfx, audioState, play, setScene, unlock, warm } from './audio';
 
@@ -41,29 +43,10 @@ document.body.insertAdjacentHTML('afterbegin', icons);
 const app = $('#app');
 
 /* ---------- the realm, saved on this device ---------- */
-/** Each race keeps one city in play on this device; the pointer says which one opens. */
-const saveKeyFor = (r: Race) => 'realmforge.save.v1' + (r === 'humans' ? '' : '.' + r);
-const POINTER = 'realmforge.race', FOUND = 'realmforge.found', SEED = 'realmforge.seed';
-const store = {
-  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
-  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* blocked */ } },
-  del: (k: string) => { try { localStorage.removeItem(k); } catch { /* blocked */ } },
-};
-const isRace = (r: string | null): r is Race => !!r && (RACES as string[]).includes(r);
 /** ?race=dwarves opens (or founds) that race's city: for tests and links. */
 const ASKED = new URLSearchParams(location.search).get('race');
 /** The way this page was opened: a login made here, so the new realm is announced once it is drawn. */
 let joined: 'created' | 'signed-in' | null = null;
-const metaFor = (o: GameState, race: Race, label?: string): SlotMeta => ({ city: o.city ?? INFO[race].city, race, season: season(o), year: year(o), people: o.people, tier: tierOf(o.people), device: deviceName(), saved: Date.now(), ...(label ? { label } : {}) });
-
-/** Keeps a race's city in play safe in Saves and frees its place, so a new realm of that race can be founded. */
-async function retire(r: Race) {
-  const key = saveKeyFor(r), old = store.get(key), sy = new Sync(r, key);
-  if (old && sy.st.dirty) local.put(sy.st.slot, { rev: sy.st.rev, updated: Date.now(), pending: true, meta: metaFor(JSON.parse(old) as GameState, r, sy.st.label) }, await pack(old));
-  store.del(key);
-  // The first city of a race keeps the autosave slot; a new realm after it gets a slot of its own.
-  if (old) { sy.switchTo(newSlotId(), 0); sy.touch(); }
-}
 /** A device signing in for the first time opens the newest city in the archive. */
 async function adoptNewest(): Promise<Race | null> {
   try {
@@ -93,9 +76,28 @@ async function chooseRealm(current: Race | null): Promise<Race> {
   store.set(SEED, String(1 + Math.floor(Math.random() * 999983)));
   return pick;
 }
+/** Every launch opens in the Hall of Realms, unless the game reloaded into a city on purpose. */
+async function enterHall(): Promise<Race> {
+  $('#loading').hidden = true;
+  for (;;) {
+    const c = await showHall();
+    if ('play' in c) { $('#loading').hidden = false; return c.play; }
+    const pick = await showRaceSelect({ back: 'Back to the Hall of Realms', start: 'humans' });
+    if (!pick) continue;
+    $('#loading').hidden = false;
+    await retire(pick);
+    store.set(SEED, String(1 + Math.floor(Math.random() * 999983)));
+    return pick;
+  }
+}
+const direct = !!session.get(DIRECT);
+session.del(DIRECT);
 let START_RACE: Race | null = isRace(ASKED) ? ASKED : isRace(store.get(POINTER)) ? (store.get(POINTER) as Race) : store.get(saveKeyFor('humans')) ? 'humans' : null;
 wearColours(START_RACE ?? 'humans');
-if (!START_RACE || store.get(FOUND)) START_RACE = await chooseRealm(START_RACE);
+// Scripted checks that load a city by hand can skip the Hall.
+const skipHall = isRace(ASKED) || direct || !!store.get(FOUND) || store.get('realmforge.hall') === 'skip';
+if (!skipHall && (hallHasRealms() || account())) START_RACE = await enterHall();
+else if (!START_RACE || store.get(FOUND)) START_RACE = await chooseRealm(START_RACE);
 const RACE: Race = START_RACE;
 store.set(POINTER, RACE);
 wearColours(RACE);
@@ -162,21 +164,30 @@ function captureThumb(force = false) {
     ctx.drawImage(c, (192 - c.width * k) / 2, (120 - c.height * k) / 2, c.width * k, c.height * k);
     thumb = t.toDataURL('image/webp', 0.72); thumbAt = Date.now();
     if (!thumb.startsWith('data:image/webp')) thumb = t.toDataURL('image/jpeg', 0.72);
+    store.set(thumbKeyFor(RACE), thumb);
   } catch { /* the map is not drawn yet */ }
 }
 function metaOf(): SlotMeta {
   captureThumb();
-  return { city: CITY, race: RACE, season: season(s), year: year(s), people: s.people, tier: tierOf(s.people), device: deviceName(), saved: Date.now(), ...(thumb ? { thumb } : {}) };
+  return { ...metaFor(s, RACE), ...(thumb ? { thumb } : {}) };
 }
 function snapshot() { return { json: JSON.stringify(s), meta: metaOf(), print: fingerprint(essence()) }; }
 /** Leaves for another city (already written to its key), without saving this one over it. */
 function goTo(race: Race) {
   leaving = true;
   store.set(POINTER, race);
+  session.set(DIRECT, '1');
+  location.href = location.pathname;
+}
+/** Back to the Hall of Realms: the city is made safe first. */
+async function toHall() {
+  await secureCity();
+  leaving = true;
   location.href = location.pathname;
 }
 /** Before leaving this city: make sure its latest changes are safe, in the cloud or kept on this device. */
 async function secureCity() {
+  captureThumb(true);
   save();
   await sync.push(snapshot);
   if (sync.st.dirty) local.put(sync.st.slot, { rev: sync.st.rev, updated: Date.now(), meta: metaOf(), pending: true }, await pack(JSON.stringify(s)));
@@ -852,7 +863,7 @@ function renderSheet() {
         ${tog('colorblind', prefs.colorblind, 'Colorblind colours', 'Overlays use blue and orange, which stay apart for every kind of colour blindness. Patterns are always on.')}
         ${tog('reduceMotion', prefs.reduceMotion, 'Reduce motion', 'Stills smoke, trees, water, snow and townsfolk, and stops sliding panels.')}</div>
       ${isBrowser() ? `<div class="sgroup"><div class="slab"><span>Keys</span></div><p class="hint keys"><span class="kbd">B</span> build <span class="kbd">R</span> road <span class="kbd">O</span> overlays <span class="kbd">C</span> Council <span class="kbd">P</span> settings <span class="kbd">Space</span> pause <span class="kbd">1 2 3</span> speed <span class="kbd">Ctrl Z</span> undo <span class="kbd">Esc</span> cancel <span class="kbd">WASD</span> move <span class="kbd">+ −</span> zoom <span class="kbd">Tab</span> moves between buttons</p></div>` : ''}
-      <div class="btnrow stack"><button class="btn sec" id="guideBtn">Show the guide again</button><button class="btn sec" id="creditsBtn">Credits</button><button class="btn sec" id="resetBtn">Start a new realm</button></div>`;
+      <div class="btnrow stack"><button class="btn sec" id="guideBtn">Show the guide again</button><button class="btn sec" id="creditsBtn">Credits</button><button class="btn sec" id="resetBtn">Start a new realm</button><button class="btn sec" id="hallBtn">Hall of Realms</button></div>`;
   } else if (sheet === 'credits') {
     title = 'Credits';
     const part = (head: string, lines: [string, string][]) => `<div class="sgroup"><div class="slab"><span>${head}</span></div><div class="credits">${lines.map(([a, b]) => `<p><b>${a}</b><span>${b}</span></p>`).join('')}</div></div>`;
@@ -979,6 +990,8 @@ function renderSheet() {
       if (ch) { play(b && buildSound(b.type) === 'build_wood' ? 'demolish_wood' : 'demolish'); closeInfo(); changed(ch, `${ch.label} removed`); }
     };
   }
+  const hb = document.getElementById('hallBtn') as HTMLButtonElement | null;
+  if (hb) hb.onclick = () => { hb.disabled = true; hb.textContent = 'Saving…'; void toHall(); };
   const reset = document.getElementById('resetBtn');
   if (reset) reset.onclick = () => {
     if (reset.dataset.armed) {
@@ -1138,23 +1151,9 @@ async function fillSaves() {
 }
 /** Loads a save to play: this city is kept safe first, and the page reopens on the loaded one. */
 async function loadSlot(row: SlotRow) {
-  const { json, rev } = await fetchSave(row);
   await secureCity();
-  const race = row.meta.race ?? 'humans', key = saveKeyFor(race);
-  const target = race === RACE ? sync : new Sync(race, key);
-  if (target !== sync && target.st.dirty) {
-    // That race's city in play has unsaved changes: keep them as a save of their own.
-    const old = localStorage.getItem(key);
-    if (old) {
-      const o = JSON.parse(old) as GameState;
-      local.put(target.st.slot, { rev: target.st.rev, updated: Date.now(), pending: true,
-        meta: metaFor(o, race, target.st.label) }, await pack(old));
-    }
-  }
-  localStorage.setItem(key, json);
-  target.switchTo(row.slot, row.pending ? 0 : rev, row.meta.label);
-  if (row.pending) { local.remove(row.slot); target.touch(); }
-  goTo(race);
+  // That race's city in play, if it has unsaved changes, is kept as a save of its own.
+  goTo(await adoptRow(row));
 }
 
 function goldRows(r: MonthReport) {

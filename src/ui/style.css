@@ -445,3 +445,76 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;user-
 /* Long labels stack one above the other, so none is clipped on a phone. */
 .sheet .btnrow.stack{flex-direction:column}.sheet .btnrow.stack .btn{flex:none}
 .sheet .btnrow .btn{min-width:0;white-space:normal;text-wrap:balance;line-height:1.15}
+/* ---------- the Hall of Realms ---------- */
+#hall{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#16100b;z-index:50}
+.hhero{position:relative;padding:calc(16px + env(safe-area-inset-top,0px)) max(5vw,16px) clamp(24px,4vw,44px);background:#120c08 url(/art/hall_bg.jpg) center 40%/cover no-repeat;overflow:hidden}
+.hhero::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,9,5,.15),rgba(14,9,5,.35) 55%,#16100b)}
+.hhero>*{position:relative}
+.htop{display:flex;justify-content:flex-end;gap:8px;min-height:44px}
+.hchip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:22px;background:rgba(20,13,8,.72);border:1px solid rgba(255,230,180,.18);font-size:calc(15px*var(--tz));color:var(--parch)}
+.hchip i.ok{width:9px;height:9px;border-radius:50%;background:var(--goodL)}
+.hlogo,.llogo{display:grid;justify-items:center;margin:0 auto;max-width:980px}
+.hlogo .shield{width:clamp(180px,26vw,300px);height:auto;filter:drop-shadow(0 10px 18px rgba(0,0,0,.55))}
+.hlogo .wmk{width:clamp(260px,54vw,720px);max-width:100%;height:auto;margin-top:-4px;overflow:visible}
+.hcont{display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center;max-width:680px;margin:20px auto 0;padding:12px;border-radius:16px;background:rgba(24,16,10,.84);border:1px solid color-mix(in srgb,var(--gold) 45%,transparent);box-shadow:0 12px 30px rgba(0,0,0,.4)}
+.hcont img{width:120px;height:75px;object-fit:cover;border-radius:10px}
+.hcont small{display:block;color:var(--muted);font-size:calc(14px*var(--tz))}
+.hcont b{font:700 calc(20px*var(--tz))/1.2 Cinzel,serif}
+.hempty{grid-column:1/-1;margin:6px 0;text-align:center;color:var(--parchD)}
+.hwrap{padding:8px max(5vw,16px) calc(64px + env(safe-area-inset-bottom,0px));max-width:1240px;margin:0 auto}
+.hhead{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin:14px 0 16px}
+.hhead h2{margin:0;font:700 calc(26px*var(--tz))/1.1 Cinzel,serif}
+.hhead h2 span{color:var(--muted);font:500 calc(17px*var(--tz)) "Alegreya Sans",sans-serif;margin-left:6px}
+.hfilt{display:flex;flex-wrap:wrap;gap:6px}
+.hfilt button{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);color:var(--muted)}
+.hfilt button[aria-pressed=true]{border-color:var(--gold);color:var(--parch);background:color-mix(in srgb,var(--gold) 16%,transparent)}
+.hnote{margin:-6px 0 14px}
+.hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:18px}
+.hcard{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden;transition:opacity .26s,transform .26s}
+.hcard.gone{opacity:0;transform:scale(.96)}
+.hcard .th{position:relative;aspect-ratio:16/10;background:#000 center/cover}
+.hrace,.hsync{position:absolute;top:10px;display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:14px;background:rgba(15,10,6,.8);font-size:calc(14px*var(--tz));font-weight:700}
+.hrace{left:10px;padding-left:6px}.hrace i{width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.55)}
+.hsync{right:10px;font-weight:500;font-size:calc(13px*var(--tz))}.hsync.warn{color:#ffd28a}
+.hcard .bd{display:grid;gap:10px;padding:14px 16px 16px;flex:1;align-content:start}
+.hcard .nm{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.hcard .nm h3{margin:0;font:700 calc(21px*var(--tz))/1.2 Cinzel,serif;overflow-wrap:anywhere}
+.hcard .nm input{flex:1;font:700 calc(19px*var(--tz)) Cinzel,serif;background:#16100b;color:var(--parch);border:1px solid var(--gold);border-radius:8px;padding:6px 8px}
+.hcard .tier{flex:none;font-size:calc(14px*var(--tz));color:var(--goldL);border:1px solid color-mix(in srgb,var(--gold) 50%,transparent);border-radius:10px;padding:1px 8px}
+.hcard .when{margin:0;color:var(--muted);font-size:calc(15px*var(--tz))}
+.hcard .st{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:10px 0;border-block:1px solid var(--line)}
+.hcard .st div{display:grid}.hcard .st small{color:var(--muted);font-size:calc(13px*var(--tz))}
+.hcard .st b{font-size:calc(18px*var(--tz));font-variant-numeric:tabular-nums;white-space:nowrap}
+.hcard .won{display:flex;align-items:center;gap:8px;font-size:calc(15px*var(--tz));color:var(--muted)}
+.pips{display:flex;gap:4px}.pips i{width:22px;height:8px;border-radius:4px;background:var(--line)}.pips i.on{background:linear-gradient(90deg,var(--goldL),var(--gold))}
+.hcard details{font-size:calc(15px*var(--tz));color:var(--muted)}
+.hcard summary{cursor:pointer;min-height:36px;display:flex;align-items:center}
+.hcard .old{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-top:1px dotted var(--line)}
+.hcard .old .btn{height:40px;padding:0 12px}
+.hcard .act{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:4px}
+.hcard .act .btn{height:48px;padding:0 14px}.hcard .act .pri{flex:1}
+.hcard .act .del{border-color:color-mix(in srgb,var(--dangerL) 60%,transparent);color:var(--dangerL)}
+.hnew{display:grid;place-items:center;align-content:center;text-align:center;gap:12px;min-height:340px;padding:24px;border-radius:16px;border:1px solid color-mix(in srgb,var(--gold) 45%,transparent);background:radial-gradient(circle at 50% 30%,#3a2a1b,var(--panel) 70%)}
+.hnew h3{margin:0;font:700 calc(22px*var(--tz)) Cinzel,serif}
+.hnew p{margin:0;font:italic 500 calc(19px*var(--tz))/1.35 "Cormorant Garamond",serif;color:var(--parchD);max-width:24ch}
+.hnew .sig{display:flex;gap:10px}.hnew .sig i{width:40px;height:40px;border-radius:50%;border:2px solid color-mix(in srgb,var(--gold) 60%,transparent);background:center/cover}
+.hveil{position:fixed;z-index:40}
+.hsheet{border-color:var(--line);max-width:440px;align-items:stretch;text-align:left}
+.hsheet img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px}
+.btn.danger{background:var(--danger);color:#fff}
+.htoast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:45;width:min(calc(100% - 32px),460px);display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:12px 14px;border-radius:14px;background:#2f2318;border:1px solid var(--gold);box-shadow:0 10px 30px rgba(0,0,0,.5);overflow:hidden}
+.htoast .btn{height:42px;padding:0 14px}
+.htoast .bar{position:absolute;left:0;bottom:0;height:3px;background:var(--gold);width:100%}
+@media (max-width:600px){.hcont{grid-template-columns:auto 1fr}.hcont .btn{grid-column:1/-1}.hcont img{width:96px;height:60px}.hhead h2{font-size:calc(22px*var(--tz))}}
+@media (prefers-reduced-motion:reduce){.hcard{transition:none}}
+/* the logo on the login screen */
+.llogo .shield{height:clamp(70px,24vh,260px);width:auto;filter:drop-shadow(0 8px 14px rgba(0,0,0,.55))}
+.llogo .wmk{width:clamp(240px,34vw,520px);max-width:100%;height:auto;margin-top:-2px;overflow:visible}
+#app:not(.browser) #login .hero{padding-top:calc(14px + env(safe-area-inset-top,0px))}
+#app:not(.browser) .llogo .shield{height:13vh}
+#app:not(.browser) .llogo .wmk{width:min(72vw,320px)}
+#app:not(.browser) #login .tag{font-size:calc(18px*var(--tz));margin-top:2px}
+/* Short phone screens: the shield stands beside the wordmark. */
+@media (max-height:760px){#app:not(.browser) .llogo{display:flex;align-items:center;justify-content:center;gap:22px;padding:0 16px}#app:not(.browser) .llogo .shield{height:62px;width:47px;flex:none}#app:not(.browser) .llogo .wmk{width:min(60vw,270px);flex:none;margin-top:0}}
+.lh{margin:0}
+#hall .btn.sec{margin:0}

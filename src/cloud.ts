@@ -55,7 +55,7 @@ export async function signOut() {
   await api('POST', '/api/signout').catch(() => undefined);
   setAccount(null);
   try {
-    for (const k of Object.keys(localStorage)) if (/^realmforge\.(save\.v1|sync\.v1|slots\.v1|slotdata\.)/.test(k)) localStorage.removeItem(k);
+    for (const k of Object.keys(localStorage)) if (/^realmforge\.(save\.v1|sync\.v1|slots\.v1|slotdata\.|thumb\.)/.test(k)) localStorage.removeItem(k);
   } catch { /* storage blocked */ }
 }
 
@@ -78,6 +78,8 @@ export interface SlotMeta {
   city: string; race: Race; label?: string;
   season: number; year: number; people: number; tier: string;
   device: string; saved: number; thumb?: string;
+  /** For the Hall of Realms: the treasury, mood (Fear for orcs), Wonder stage, and the land's seed that tells one realm from another. */
+  gold?: number; mood?: number; wonder?: number; seed?: number;
 }
 export interface SlotRow { slot: string; rev: number; updated: number; meta: SlotMeta; pending?: boolean; local?: boolean }
 
@@ -246,6 +248,9 @@ export class Sync {
     this.st = { slot, rev, dirty: false, label, saved: Date.now() };
     this.keep();
   }
+
+  /** The city was deleted: the next city of this race starts a save of its own, never the deleted one's. */
+  forget() { this.st = { slot: newSlotId(), rev: 0, dirty: true }; this.keep(); }
 
   /** Uploads saves that were made while offline. */
   async flush() {

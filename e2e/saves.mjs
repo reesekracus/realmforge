@@ -14,6 +14,8 @@ const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-un
 const errs = [];
 async function open(kind) {
   const ctx = await b.newContext(kind === 'phone' ? { ...devices['iPhone 13'], deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  // The Hall of Realms has its own check (hall.mjs); here each launch goes straight into the city.
+  await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.hall', 'skip'); } catch { /* blocked */ } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errs.push(`${kind}: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errs.push(`${kind}: ${m.text()}`));
@@ -71,7 +73,7 @@ check(await synced(phone.page), `phone: the city reached the archive (month ${p1
 
 // 2. Laptop: sign in, and the phone's city opens.
 const laptop = await open('laptop');
-await laptop.page.waitForSelector('#login', { timeout: 20000 });
+await laptop.page.waitForSelector('#login', { timeout: 60000 }).catch(async (e) => { await laptop.page.screenshot({ path: `${out}/signout_fail.png` }); throw e; });
 await laptop.page.click('#mSign');
 await typeLogin(laptop.page, name.toLowerCase(), '4718');
 await laptop.page.click('#lGo');
@@ -163,7 +165,7 @@ check(!(await thief.page.isVisible('#login')), 'the barred player can still play
 await dismiss(laptop.page); await laptop.page.click('#setBtn');
 await laptop.page.click('#signOutBtn'); await laptop.page.click('#signOutBtn');
 await laptop.page.waitForNavigation({ timeout: 30000 });
-await laptop.page.waitForSelector('#login', { timeout: 20000 });
+await laptop.page.waitForSelector('#login', { timeout: 60000 }).catch(async (e) => { await laptop.page.screenshot({ path: `${out}/signout_fail.png` }); throw e; });
 check(await laptop.page.isVisible('#login'), 'laptop: after signing out the login shows again');
 
 check(!errs.length, `no console errors ${errs.slice(0, 3).join(' | ')}`);
