@@ -207,13 +207,16 @@ export class WorldView {
         if (map.buildings.some((b) => b.type === 'mill')) this.millHollow = await Assets.load<Texture>(`${ART}${race}_b_mill_hollow.webp`);
         else Assets.load<Texture>(`${ART}${race}_b_mill_hollow.webp`).then((t) => (this.millHollow = t)).catch(() => {});
       }
-      const [folk, wolves, band, camp, ruin] = await Promise.all([
+      const [folk, wolves, band, camp, ruin, warband, raidcamp] = await Promise.all([
         Promise.all(FOLK.map((k) => tex(`folk_${race}_${k}.webp`, `folk_${k}.webp`))),
         Promise.all(['A', 'B', 'C'].map((k) => Assets.load<Texture>(`${ART}wolf_${k}.webp`))),
         tex(`${race}_raiders.webp`, 'humans_raiders.webp'), tex(`${race}_camp.webp`, 'humans_camp.webp'), tex(`${race}_ruin.webp`, 'humans_ruin.webp'),
+        // Raiders are a bigger, fiercer people than the bandits: hill warriors, or for the orcs a rival warband.
+        Assets.load<Texture>(`${ART}${race}_warband.webp`).catch(() => Assets.load<Texture>(`${ART}warband.webp`)).catch(() => undefined),
+        Assets.load<Texture>(`${ART}raidcamp.webp`).catch(() => undefined),
       ]);
       this.ruinTex = ruin;
-      this.walkers = new Walkers(this.objects, { folk: Object.fromEntries(FOLK.map((k, i) => [k, folk[i]])) as Record<FolkKind, Texture>, wolves, band, camp, shadow: this.shadow, scale: ({ humans: 1, elves: 1.08, dwarves: 0.8, orcs: 1.04 } as Record<string, number>)[race] ?? 1 });
+      this.walkers = new Walkers(this.objects, { folk: Object.fromEntries(FOLK.map((k, i) => [k, folk[i]])) as Record<FolkKind, Texture>, wolves, band, warband, camp, raidcamp, shadow: this.shadow, scale: ({ humans: 1, elves: 1.08, dwarves: 0.8, orcs: 1.04 } as Record<string, number>)[race] ?? 1 });
     }
     // The hold's own halls in the Deep (the vault, and its Wonder) load with the Deep; other races' buildings never load.
     const below = (t: BuildingType) => !!DEEP_ART[t] || (race === 'dwarves' && (t === 'vault' || t === 'wonder'));

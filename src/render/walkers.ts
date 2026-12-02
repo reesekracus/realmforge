@@ -16,7 +16,7 @@ export const FOLK: FolkKind[] = ['farmer', 'woman', 'merchant', 'smith', 'watch'
 /** Height of each figure on the map, in world pixels (a cottage is 64 wide). */
 const HEIGHT: Record<FolkKind, number> = { farmer: 21, woman: 19, merchant: 20.5, smith: 21, watch: 23.5, child: 13.5 };
 
-export interface FolkArt { folk: Record<FolkKind, Texture>; wolves: Texture[]; band: Texture; camp: Texture; shadow: Texture; /** Race height: dwarves are short, elves tall. */ scale?: number }
+export interface FolkArt { folk: Record<FolkKind, Texture>; wolves: Texture[]; band: Texture; /** Raiders, where they are another people than the bandits. */ warband?: Texture; camp: Texture; raidcamp?: Texture; shadow: Texture; /** Race height: dwarves are short, elves tall. */ scale?: number }
 
 interface Walker {
   sp: Sprite; sh: Sprite; kind: FolkKind; h: number;
@@ -183,10 +183,10 @@ export class Walkers {
       // The camp stands from the day it is seen until the raid is over.
       if (t.kind !== 'wolves' && t.from && !v.camp) {
         const c = this.campSpot(t.from);
-        const tex = this.art.camp, w = 46;
+        const big = t.kind === 'raiders' && this.art.raidcamp, tex = big || this.art.camp, w = 46;
         v.camp = new Sprite({ texture: tex, anchor: { x: 0.5, y: 0.8 }, x: isoX(c[0], c[1]), y: isoY(c[0], c[1]), cullable: true });
         v.camp.scale.set(w / tex.width);
-        if (t.kind === 'raiders') v.camp.tint = 0xd8b8b0;
+        if (t.kind === 'raiders' && !big) v.camp.tint = 0xd8b8b0;
         v.camp.zIndex = (c[0] + c[1]) * 10 + 0.8;
         this.objects.addChild(v.camp);
       }
@@ -241,9 +241,10 @@ export class Walkers {
     if (!path || path.length < 2) path = [[from.x, from.y], [t.x, t.y]];
     const groups = t.kind === 'wolves' ? Math.min(t.size, 6) : Math.min(8, Math.ceil(t.size / 3));
     for (let i = 0; i < groups; i++) {
-      const tex = t.kind === 'wolves' ? this.art.wolves[i % this.art.wolves.length] : this.art.band;
+      const war = t.kind === 'raiders' && this.art.warband;
+      const tex = t.kind === 'wolves' ? this.art.wolves[i % this.art.wolves.length] : war || this.art.band;
       const h = t.kind === 'wolves' ? 13 : 30;
-      v.attackers.push(this.unit(tex, h, path, (i % 3 - 1) * 0.28 + (Math.random() - 0.5) * 0.1, t.kind === 'raiders' ? 0xc89c92 : 0xffffff));
+      v.attackers.push(this.unit(tex, h, path, (i % 3 - 1) * 0.28 + (Math.random() - 0.5) * 0.1, t.kind === 'raiders' && !war ? 0xc89c92 : 0xffffff));
     }
     // Defenders: three from each Watch house in reach, up to nine.
     if (r && r.defenders) {

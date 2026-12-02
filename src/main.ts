@@ -294,12 +294,26 @@ function toast(text: string, action?: { label: string; run: () => void }) {
 }
 
 /* ---------- town crier: guided start and news ---------- */
-interface Step { text: string; tab?: Category; tool?: Tool }
+interface Step { text: string; tab?: Category; tool?: Tool; deep?: boolean }
+/** The guided start: three steps every realm shares, one in each race's own way, then a word on what to watch. */
+const RACE_STEP: Record<Race, Step[]> = {
+  humans: [{ text: 'A well beside the homes keeps any fire small. Place a well near the cottages.', tab: 'village', tool: 'well' }],
+  elves: [{ text: 'Elves dwell in the living trees. Grow a Tree-loft at the edge of the wood.', tab: 'homes', tool: 'treeloft' }],
+  dwarves: [{ text: 'Below the hold lies the Deep. Tap here, then cut a Mushroom hall beside the tunnel.', tab: 'deep', tool: 'mhall', deep: true }],
+  orcs: [{ text: 'Orcs obey through Fear. Raise Skull pikes beside the warrens.', tab: 'defense', tool: 'pikes' }],
+};
+const LAST_WORD: Record<Race, string> = {
+  humans: `${CITY} will grow by itself now. Tap gold, people, food or mood at the top to see why.`,
+  elves: `${CITY} will grow by itself now. Keep the mood above 45%, or elves sail West and never return. Tap mood to see why.`,
+  dwarves: `${CITY} will grow by itself now. Dwarves remember every wrong: tap mood to see what weighs on them.`,
+  orcs: `${CITY} will grow by itself now. Keep Fear in hand: too little and they brawl, too much and the captives revolt.`,
+};
 const GUIDE: Step[] = [
   { text: 'Families need homes. Tap here, then place a cottage beside a road.', tab: 'homes', tool: 'cottage' },
   { text: 'More mouths need more bread. Place a farmstead beside a road.', tab: 'food', tool: 'farm' },
   { text: 'Now lay a road: choose Road and drag across the meadow.', tab: 'roads', tool: 'road' },
-  { text: `${CITY} will grow by itself now. Tap gold, people, food or mood at the top to see why.` },
+  ...RACE_STEP[RACE],
+  { text: LAST_WORD[RACE] },
 ];
 let newsTimer = 0;
 let crierAt: { x: number; y: number } | null = null;
@@ -319,10 +333,26 @@ function announce(text: string, kind: '' | 'danger' | 'omen' = '', at?: { x: num
   crier(text, kind);
   crierAt = at ?? null;
 }
+/** First-time tips: each is told once per realm, through the crier, after the guided start is done. */
+const TIPS: Record<string, string> = {
+  overlay: 'Overlays show who each service reaches. A dot is a home it covers, a cross is a home it leaves out.',
+  deep: 'This is the Deep. Dig tunnels from the gate; a Mine shaft beside a gold or gem seam pays every month.',
+  gold: 'The treasury is running low. Tap the gold at the top to see where it goes, and raise the tithe if you must.',
+  council: 'The Council speaks for the city. Read what each advisor wants: it is the quickest way to know what to build next.',
+  upgrade: 'A home grows when its family has what it needs nearby. Tap a home to see what it is waiting for.',
+  water: 'Drag a road straight across the river to build a bridge, from bank to bank.',
+};
+function tipOnce(k: keyof typeof TIPS) {
+  if (s.guide >= 0) return;
+  const seen = (s.tips ??= []);
+  if (seen.includes(k)) return;
+  seen.push(k); save();
+  crier(`Tip: ${TIPS[k]}`, 'omen', 16000);
+}
 function showGuide() {
   if (s.guide < 0) return;
   crier(GUIDE[s.guide].text);
-  $('#crier').classList.toggle('pulse', s.guide < 3);
+  $('#crier').classList.toggle('pulse', s.guide < GUIDE.length - 1);
 }
 function advanceGuide(did: Tool) {
   if (s.guide < 0 || GUIDE[s.guide].tool !== did) return;
@@ -332,7 +362,15 @@ function advanceGuide(did: Tool) {
 $('#crier').onclick = () => {
   if (s.guide >= 0 && s.guide < GUIDE.length) {
     const g = GUIDE[s.guide];
-    if (g.tool) { tab = g.tab!; openBuild(true); setTool(g.tool); return; }
+    if (g.tool) {
+      const go = () => { tab = g.tab!; openBuild(true); setTool(g.tool!); };
+      if (g.deep && !inDeep(s)) {
+        // The Deep's map paints first; then the tool is put in hand.
+        setLayer('deep');
+        const wait = () => (deepReady ? go() : setTimeout(wait, 100)); wait();
+      } else go();
+      return;
+    }
     s.guide = -1; save();
     crier('Tap any building to see what it does.');
     openStat('gold');
@@ -512,6 +550,7 @@ const toolHooks = {
       return;
     }
     const ch = placeRoad(s, path, undo);
+    if (!ch?.bridges && path.some((p) => tileAt(mapOf(s), p.x, p.y)?.g === 'water')) setTimeout(() => tipOnce('water'), 1500);
     if (!ch) { toast(r.last || 'Nothing to build there'); play('ui_error'); return; }
     play(ch.bridges ? 'bridge' : inDeep(s) ? 'demolish' : 'road');
     changed(ch, inDeep(s) ? 'Tunnel dug' : ch.bridges ? `Bridge built across the river${ch.tiles.length > ch.bridges ? `, with ${ch.tiles.length - ch.bridges} ${ch.tiles.length - ch.bridges > 1 ? 'tiles' : 'tile'} of road` : ''}` : ch.tiles.length > 1 ? `${ch.tiles.length} roads laid` : 'Road laid');
@@ -610,6 +649,8 @@ function month() {
     announce(`${CITY} is now a ${tier1}!${opened.length ? ' New to build: ' + opened.join(', ') + '.' : ''}`, 'omen');
   } else if (r.food.fed < 1) announce('People are going hungry. Build farmsteads, or a mill on the river.', 'danger');
   else if (s.gold < 0) announce('The treasury is empty. Raise the tithe or build market stalls.', 'danger');
+  else if (s.gold < 150 && !(s.tips ?? []).includes('gold')) tipOnce('gold');
+  else if (s.map.buildings.some((b) => (b.lvl ?? 1) > 1) && !(s.tips ?? []).includes('upgrade')) tipOnce('upgrade');
   else if (sn1 !== sn0 && sn1 === 3) {
     const months = s.people ? s.stores / s.people : 9;
     announce(months >= 3 ? 'Winter has come. Nothing grows, but the granary is full enough.' : 'Winter has come and the granary is low. Build farmsteads before spring.', months >= 3 ? '' : 'danger');
@@ -678,7 +719,7 @@ function hud() {
 }
 
 /* ---------- sheets: stat breakdowns, buildings, settings ---------- */
-type SheetKind = 'gold' | 'people' | 'food' | 'mood' | 'need' | 'settings' | 'saves' | 'council' | { x: number; y: number } | { report: number };
+type SheetKind = 'gold' | 'people' | 'food' | 'mood' | 'need' | 'settings' | 'saves' | 'council' | 'credits' | { x: number; y: number } | { report: number };
 let sheet: SheetKind | null = null;
 function openStat(k: SheetKind) { if (!isBrowser()) openBuild(false); if (tool) setTool(null); sheet = k; renderSheet(); }
 /** The login code stays shown while Settings is open, even as the sheet redraws each month. */
@@ -775,6 +816,7 @@ function renderSheet() {
     body = `<div>${list.map(([i, l, v, c, p]) => `<div class="drow">${ico(i)}<div class="meter"><i style="width:${v}%;background:${c}"></i></div><b>${v}</b><p>${l}: ${p}</p></div>`).join('')}</div>
       ${tip(`Most wanted right now: ${top[1].toLowerCase()}.`)}`;
   } else if (sheet === 'council') {
+    tipOnce('council');
     title = 'The Council';
     body = council(r).map(([i, who, text]) => `<div class="adv"><i>${ico(i)}</i><div><b>${who}</b><p>${text}</p></div></div>`).join('')
       + (news.length ? `<div class="slab" style="margin-top:6px"><span>The crier’s record</span></div><div class="rows">${news.slice(-6).reverse().map((n) => row(n.text, `${SEASONS[Math.floor((n.m % 12) / 3)]} ${Math.floor(n.m / 12) + 1}`)).join('')}</div>` : '');
@@ -797,8 +839,8 @@ function renderSheet() {
         <div class="opt"><span>Music</span>${seg('music', VOLUMES, near(prefs.music), 'Music volume')}</div>
         <div class="opt"><span>Effects<br><span class="hint">Building, alarms and buttons.</span></span>${seg('effects', VOLUMES, near(prefs.effects), 'Effects volume')}</div>
         <div class="opt"><span>Ambience<br><span class="hint">River, birds, wind and the murmur of the town.</span></span>${seg('ambient', VOLUMES, near(prefs.ambient), 'Ambience volume')}</div>
-        <p class="hint">All music and sounds are free to use: public domain and CC0.</p>
-        <div class="btnrow"><a class="btn sec" href="audio/CREDITS.txt" target="_blank" rel="noopener">Music and sound credits</a></div></div>
+        <p class="hint">All music and sounds are free to use: public domain and CC0.</p></div>
+      ${installBlock()}
       <div class="sgroup"><div class="slab"><span>Display</span></div>
         <div class="opt"><span>Graphics<br><span class="hint">${prefs.graphics === 'high' ? 'Sharpest map, for newer devices.' : prefs.graphics === 'balanced' ? 'A little softer, and lighter on the phone.' : 'Softest map, for older phones.'}</span></span>${seg('graphics', [['high', 'High'], ['balanced', 'Balanced'], ['low', 'Low']], prefs.graphics, 'Graphics quality')}</div>
         ${tog('battery', prefs.battery, 'Battery saver', 'Fewer frames, lighter weather and smoke. The town still lives.')}
@@ -807,7 +849,17 @@ function renderSheet() {
         ${tog('colorblind', prefs.colorblind, 'Colorblind colours', 'Overlays use blue and orange, which stay apart for every kind of colour blindness. Patterns are always on.')}
         ${tog('reduceMotion', prefs.reduceMotion, 'Reduce motion', 'Stills smoke, trees, water, snow and townsfolk, and stops sliding panels.')}</div>
       ${isBrowser() ? `<div class="sgroup"><div class="slab"><span>Keys</span></div><p class="hint keys"><span class="kbd">B</span> build <span class="kbd">R</span> road <span class="kbd">O</span> overlays <span class="kbd">C</span> Council <span class="kbd">P</span> settings <span class="kbd">Space</span> pause <span class="kbd">1 2 3</span> speed <span class="kbd">Ctrl Z</span> undo <span class="kbd">Esc</span> cancel <span class="kbd">WASD</span> move <span class="kbd">+ −</span> zoom <span class="kbd">Tab</span> moves between buttons</p></div>` : ''}
-      <div class="btnrow"><button class="btn sec" id="guideBtn">Show the guide again</button><button class="btn sec" id="resetBtn">Start a new realm</button></div>`;
+      <div class="btnrow"><button class="btn sec" id="guideBtn">Show the guide again</button><button class="btn sec" id="creditsBtn">Credits</button><button class="btn sec" id="resetBtn">Start a new realm</button></div>`;
+  } else if (sheet === 'credits') {
+    title = 'Credits';
+    const part = (head: string, lines: [string, string][]) => `<div class="sgroup"><div class="slab"><span>${head}</span></div><div class="rows credits">${lines.map(([a, b]) => row(a, b)).join('')}</div></div>`;
+    body = `<div class="crhead"><b>Realmforge</b><p class="hint">A free city builder of the high-fantasy realms.</p></div>
+      ${part('Art', [['Buildings, townsfolk, cards and legends', 'Painted with FLUX.1 [schnell], Black Forest Labs (Apache 2.0)'], ['Icons and frames', 'Drawn for the game']])}
+      ${part('Music', [['Twelve pieces, public domain', 'CC0 music libraries incl. FreePD, via the cc0-music-captioned collection'], ['Trimmed, faded and levelled', 'For the game']])}
+      ${part('Sound', [['Effects and ambience', 'SFXMint CC0 Sound Effects (CC0 1.0)'], ['Button taps and toggles', 'SFX Kit by Wyzowl (CC0 1.0)']])}
+      ${part('Type', [['Cinzel and Cinzel Decorative', 'Natanael Gama (SIL Open Font License)'], ['Cormorant Garamond', 'Christian Thalmann (SIL Open Font License)'], ['Alegreya Sans', 'Huerta Tipográfica (SIL Open Font License)']])}
+      ${part('Built with', [['PixiJS', 'MIT License'], ['Vite and TypeScript', 'MIT and Apache 2.0'], ['Saves', 'Cloudflare Workers and D1']])}
+      <div class="btnrow"><a class="btn sec" href="audio/CREDITS.txt" target="_blank" rel="noopener">Every music and sound file</a><button class="btn sec" id="backSet">Back to settings</button></div>`;
   } else if (sheet === 'saves') {
     title = 'Saves';
     body = `<div id="savesList"><p class="hint">Gathering your saves…</p></div>
@@ -838,7 +890,7 @@ function renderSheet() {
     } else if (t.b >= 0 && m.buildings[t.b].ruin) {
       const b = m.buildings[t.b], d = D(b.type), st = storyFor(s, b), cost = rebuildCost(b.type);
       title = d.homes && st.title !== d.name ? `Ruins of ${st.title.replace(/^The /, 'the ')}’s home` : `Ruins of the ${d.name.toLowerCase()}`;
-      body = `<div class="story"><img class="ruinimg" src="art/humans_ruin.webp" alt=""><div><p class="fam" style="margin:0 0 4px">Burned, and standing empty.</p><p class="hint" style="margin:0">A ruin houses no one and does no work. Rebuilding costs half the price of new.</p></div></div>
+      body = `<div class="story"><img class="ruinimg" src="art/${RACE}_ruin.webp" alt=""><div><p class="fam" style="margin:0 0 4px">Burned, and standing empty.</p><p class="hint" style="margin:0">A ruin houses no one and does no work. Rebuilding costs half the price of new.</p></div></div>
         <div class="btnrow"><button class="btn pri" id="rebuildBtn"${s.gold < cost ? ' disabled' : ''}>Rebuild · ${cost} gold</button><button class="btn sec" id="demoBtn">Clear ruins</button></div>`;
     } else if (t.b >= 0) {
       const b = m.buildings[t.b], st = storyFor(s, b), lvl = b.lvl ?? 1;
@@ -966,6 +1018,36 @@ function renderSheet() {
   };
   const gb = document.getElementById('guideBtn');
   if (gb) gb.onclick = () => { s.guide = 0; closeInfo(); showGuide(); save(); };
+  const cr = document.getElementById('creditsBtn'); if (cr) cr.onclick = () => openStat('credits');
+  const bs = document.getElementById('backSet'); if (bs) bs.onclick = () => openStat('settings');
+  const ib = document.getElementById('installBtn');
+  if (ib) ib.onclick = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice; installPrompt = null;
+    if (outcome === 'accepted') announce(`${CITY} is on your home screen now, and plays without a connection.`);
+    if (sheet === 'settings') renderSheet();
+  };
+}
+
+/* ---------- install to the home screen, and play offline ---------- */
+interface InstallPrompt extends Event { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> }
+let installPrompt: InstallPrompt | null = null;
+const installed = () => matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e as InstallPrompt; if (sheet === 'settings') renderSheet(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; if (sheet === 'settings') renderSheet(); });
+// Only the built game is cached, so development always sees fresh code.
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  const reg = () => { void navigator.serviceWorker.register('sw.js').catch(() => { /* plays online only */ }); };
+  if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
+}
+function installBlock() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const note = installed() ? 'Realmforge is installed. It opens full screen and plays without a connection; saves reach your archive when you are back online.'
+    : installPrompt ? 'Add Realmforge to your home screen. It opens full screen and plays without a connection.'
+    : ios ? 'In Safari, tap Share, then Add to Home Screen. Realmforge then opens full screen and plays without a connection.'
+    : 'Your browser can install Realmforge from its menu (Install app, or Add to Home screen). It then plays without a connection.';
+  return `<div class="sgroup"><div class="slab"><span>Home screen</span></div><p class="hint">${note}</p>${installPrompt && !installed() ? `<button class="btn pri wide" id="installBtn">${ico('home', 'i s')}Install Realmforge</button>` : ''}</div>`;
 }
 
 function syncLine() {
@@ -1015,7 +1097,7 @@ async function fillSaves() {
   const el = document.getElementById('savesList');
   if (sheet !== 'saves' || !el) return;
   const list = rows.filter((r) => r.slot !== sync.st.slot).sort((a, b) => b.updated - a.updated);
-  const art = (m: SlotMeta) => `url(${m.thumb ?? 'art/humans_art.jpg'})`;
+  const art = (m: SlotMeta) => `url(${m.thumb ?? `art/${m.race ?? 'humans'}_art.jpg`})`;
   const line = (m: SlotMeta, t: number) => `${SEASONS[m.season]}, Year ${m.year} · ${fmt(m.people)} people · ${when(t)}`;
   const me = metaOf();
   el.innerHTML = (!account() ? '<p class="hint">Saves are kept on this device. Create a login in Settings to reach them from any device.</p>'
@@ -1321,6 +1403,7 @@ function setOverlay(k: Overlay | null) {
   $$('[data-ovl]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ovl === k)));
   $('#ovlBtn .ibtn').setAttribute('aria-pressed', String(!!k));
   drawOverlay();
+  if (k) tipOnce('overlay');
 }
 /** Shades the map for the chosen overlay, plus the reach of a building being placed. */
 function drawOverlay(placing?: { type: BuildingType; x: number; y: number }) {
@@ -1376,6 +1459,7 @@ function setLayer(l: 'surface' | 'deep') {
   if (l === 'deep') landTab = tab;
   s.layer = l;
   play('stone_door'); sound();
+  if (l === 'deep') setTimeout(() => tipOnce('deep'), 600);
   tab = l === 'deep' ? 'deep' : landTab;
   renderTabs();
   $$('#layerSw button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.layer === l)));
@@ -1572,6 +1656,7 @@ document.addEventListener('click', (e) => {
 (window as unknown as { realmforge: unknown }).realmforge = {
   get world() { return world; }, state: s, undo, month, setTool, build, whyNot: (t: Tool, x: number, y: number) => whyNot(s, t, x, y),
   setLayer, summonWarlord, newcomers, changed, openBuilding, renderCards, audio: audioState,
+  guide: () => ({ step: s.guide, of: GUIDE.length, tool: GUIDE[s.guide]?.tool ?? null, tips: s.tips ?? [] }), advanceGuide,
   /** Homes an overlay marks as left out (for screenshots of the pattern). */
   uncovered: (k: Exclude<Overlay, 'soil'>) => { const cov = coverage(s.map, ...OVL[k].types); return s.map.buildings.filter((b) => D(b.type).homes && !b.ruin && !cov[b.y * s.map.size + b.x]).map((b) => ({ x: b.x, y: b.y })); },
   raiseWonder: () => { const why = raiseWonder(s); if (!why) { undo.length = 0; const w = wonderOf(s)!; (s.deep?.buildings.includes(w) ? deepView : land)?.refresh([w.y * mapOf(s).size + w.x]); fc = forecast(); hud(); } return why; },

@@ -193,7 +193,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--goldL);outline-
 .costtag{position:absolute;z-index:4;transform:translate(-50%,-100%);pointer-events:none;background:rgba(36,29,23,.95);border:1.5px solid var(--good);border-radius:10px;padding:4px 10px;font-weight:800;white-space:nowrap;display:flex;gap:6px;align-items:center}
 .costtag.bad{border-color:var(--danger)}
 .costtag .i{width:16px;height:16px}
-.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:132px;z-index:12;background:var(--parch);color:var(--ink);border-radius:14px;padding:6px 6px 6px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.5);font-weight:700;white-space:nowrap}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:132px;z-index:12;background:var(--parch);color:var(--ink);border-radius:14px;padding:6px 6px 6px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.5);font-weight:700;width:max-content;max-width:calc(100% - 32px);text-wrap:balance}
 .toast[hidden]{display:none}
 .toast button{height:44px;padding:0 14px;border-radius:10px;background:var(--ink);color:var(--goldL);font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:calc(14px*var(--tz))}
 .rows{display:flex;flex-direction:column}
