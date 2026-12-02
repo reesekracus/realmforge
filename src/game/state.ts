@@ -27,6 +27,8 @@ export interface GameState {
   paused: boolean;
   /** Guided start step; -1 when finished or skipped. */
   guide: number;
+  /** First-time tips already shown in this realm. */
+  tips?: string[];
   /** The last month's report, for the breakdown sheets and the demand meter. */
   report: MonthReport | null;
   /** What the town crier has announced, newest last. */

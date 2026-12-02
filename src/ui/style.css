@@ -193,7 +193,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--goldL);outline-
 .costtag{position:absolute;z-index:4;transform:translate(-50%,-100%);pointer-events:none;background:rgba(36,29,23,.95);border:1.5px solid var(--good);border-radius:10px;padding:4px 10px;font-weight:800;white-space:nowrap;display:flex;gap:6px;align-items:center}
 .costtag.bad{border-color:var(--danger)}
 .costtag .i{width:16px;height:16px}
-.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:132px;z-index:12;background:var(--parch);color:var(--ink);border-radius:14px;padding:6px 6px 6px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.5);font-weight:700;white-space:nowrap}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:132px;z-index:12;background:var(--parch);color:var(--ink);border-radius:14px;padding:6px 6px 6px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.5);font-weight:700;width:max-content;max-width:calc(100% - 32px);text-wrap:balance}
 .toast[hidden]{display:none}
 .toast button{height:44px;padding:0 14px;border-radius:10px;background:var(--ink);color:var(--goldL);font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:calc(14px*var(--tz))}
 .rows{display:flex;flex-direction:column}
@@ -435,3 +435,10 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;user-
 .opt > span:first-child{flex:1 1 180px;min-width:0}
 .sgroup{display:flex;flex-direction:column}
 .btnrow a.btn{text-decoration:none}
+
+/* Credits: who made what, one entry to a line pair. */
+.credits p{margin:0;padding:8px 0;border-bottom:1px solid rgba(232,215,180,.12);display:flex;flex-direction:column;gap:2px}
+.credits p:last-child{border-bottom:0}
+.credits b{font-weight:700}
+.credits span{color:var(--muted,#bfae8f);font-size:calc(14px*var(--tz))}
+.crhead b{font-family:'Cinzel Decorative',serif;font-size:calc(22px*var(--tz))}
