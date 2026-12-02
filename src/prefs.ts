@@ -41,8 +41,8 @@ function load(): Prefs {
     const j = localStorage.getItem(KEY);
     if (j) {
       const p = { ...d, ...(JSON.parse(j) as Partial<Prefs>) };
-      // Music was louder by default before; anyone who never picked a volume gets the quieter one.
-      if (!p.musicSet) p.music = d.music;
+      // Music was louder by default before (0.6); still on that old default means never chosen, so it gets the quieter one.
+      if (!p.musicSet && p.music === 0.6) p.music = d.music;
       return p;
     }
   } catch { /* blocked storage: defaults */ }
