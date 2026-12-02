@@ -113,7 +113,8 @@ function loadGame(): { s: GameState; resumed: boolean } {
   // A new realm gets a fresh land; the very first human realm keeps the valley every player starts in.
   const seed = Number(store.get(SEED)) || 7;
   store.del(SEED);
-  return { s: newGame(seed, RACE), resumed: false };
+  // A new realm starts with the fortress alone; scripted checks can ask for the older hamlet start.
+  return { s: newGame(seed, RACE, store.get('realmforge.start') === 'hamlet' ? 'hamlet' : 'founding'), resumed: false };
 }
 const loaded = loadGame();
 const s = loaded.s;

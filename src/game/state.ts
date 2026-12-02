@@ -1,6 +1,6 @@
 import type { RiteKind } from './rites';
 import { BUILD, CLEAR_COST, WONDER_COST, builds, def, tierOf, tierRank } from './catalog';
-import { Building, BuildingType, GameMap, Tile, blightTiles, generateDeep, generateMap, reveal, tileAt } from './map';
+import { Building, BuildingType, GameMap, Tile, blightTiles, generateDeep, generateMap, reveal, Start, tileAt } from './map';
 import { ThreatState, newThreats } from './threats';
 import { Race, RULES } from './races';
 import { INFO } from './peoples';
@@ -85,12 +85,17 @@ export interface MonthReport {
   aether?: number; tiles?: number[];
 }
 
-export function newGame(seed = 7, race: Race = 'humans'): GameState {
-  const map = generateMap(race, seed);
+/**
+ * A new realm. The 'founding' start (every new game) is the fortress alone on the main road, with a
+ * founding party of eight living in it, 1,500 gold and stored food. 'hamlet' is the older start
+ * with a village already built, kept for tests and scripted checks.
+ */
+export function newGame(seed = 7, race: Race = 'humans', start: Start = 'hamlet'): GameState {
+  const map = generateMap(race, seed, undefined, start);
   const keep = map.buildings.find((b) => b.type === 'keep')!;
-  const st = RULES[race].start;
+  const st = start === 'founding' ? RULES[race].founders : RULES[race].start;
   return {
-    version: 1, map, gold: 1000, people: st.people, kids: st.kids, elders: st.elders, stores: 260, mood: 70, tithe: 10, month: 0, speed: 1, paused: false, guide: 0, report: null, threats: newThreats(),
+    version: 1, map, gold: start === 'founding' ? 1500 : 1000, people: st.people, kids: st.kids, elders: st.elders, stores: 260, mood: 70, tithe: 10, month: 0, speed: 1, paused: false, guide: 0, report: null, threats: newThreats(),
     race, city: INFO[race].city, ...(race === 'orcs' ? { captives: 0 } : {}), felled: 0,
     ...(race === 'dwarves' ? { deep: generateDeep(seed, map.size, keep) } : {}),
   };

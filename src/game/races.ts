@@ -37,8 +37,10 @@ export interface RaceRules {
   watch: number; tower: number; muster: number;
   /** Winter's bite on mood. */
   winterMood: number;
-  /** Who you start with. */
+  /** Who you start with in the older hamlet start. */
   start: { people: number; kids: number; elders: number };
+  /** The founding party of a new realm: eight who all live in the fortress (people counts kids and elders). */
+  founders: { people: number; kids: number; elders: number };
   /** Humans, elves and dwarves have mood; orcs have Fear in its place. */
   spirit: 'mood' | 'fear';
 }
@@ -47,25 +49,25 @@ export const RULES: Record<Race, RaceRules> = {
   humans: {
     name: 'Humans', childhood: 96, ageing: 1 / 240, elderDeath: 0.02, elderWinter: 1.75, kidDeath: 0.0015, adultDeath: 0.001, hunger: 0.05,
     births: 0.012, food: 1, settlers: { base: 1, rate: 0.012, minMood: 50 }, leave: { below: 35, rate: 0.03, always: 0 },
-    moodSpeed: 0.5, watch: 3, tower: 6, muster: 0, winterMood: -3, start: { people: 40, kids: 12, elders: 4 }, spirit: 'mood',
+    moodSpeed: 0.5, watch: 3, tower: 6, muster: 0, winterMood: -3, start: { people: 40, kids: 12, elders: 4 }, founders: { people: 8, kids: 2, elders: 1 }, spirit: 'mood',
   },
   // Tolkien: Elves do not age or sicken, marry young and have few children, and grow weary of the world.
   elves: {
     name: 'Elves', childhood: 192, ageing: 0, elderDeath: 0, elderWinter: 1, kidDeath: 0.0002, adultDeath: 0.0004, hunger: 0.02,
     births: 0.003, food: 0.7, settlers: { base: 1, rate: 0.01, minMood: 55 }, leave: { below: 45, rate: 0.01, always: 0.0005 },
-    moodSpeed: 0.25, watch: 4, tower: 9, muster: 0, winterMood: -1, start: { people: 30, kids: 6, elders: 0 }, spirit: 'mood',
+    moodSpeed: 0.25, watch: 4, tower: 9, muster: 0, winterMood: -1, start: { people: 30, kids: 6, elders: 0 }, founders: { people: 8, kids: 1, elders: 0 }, spirit: 'mood',
   },
   // Appendix A: Dwarves live about 250 years, fewer than a third are women, and they multiply slowly.
   dwarves: {
     name: 'Dwarves', childhood: 144, ageing: 1 / 480, elderDeath: 0.01, elderWinter: 1.25, kidDeath: 0.001, adultDeath: 0.0008, hunger: 0.04,
     births: 0.006, food: 1.2, settlers: { base: 1, rate: 0.008, minMood: 50, needs: 'treasury' }, leave: { below: 30, rate: 0.02, always: 0 },
-    moodSpeed: 0.3, watch: 5, tower: 6, muster: 0, winterMood: -1, start: { people: 36, kids: 8, elders: 6 }, spirit: 'mood',
+    moodSpeed: 0.3, watch: 5, tower: 6, muster: 0, winterMood: -1, start: { people: 36, kids: 8, elders: 6 }, founders: { people: 8, kids: 1, elders: 1 }, spirit: 'mood',
   },
   // Orcs are born, not made; they multiply fast, die young and fight among themselves.
   orcs: {
     name: 'Orcs', childhood: 48, ageing: 1 / 120, elderDeath: 0.05, elderWinter: 1.5, kidDeath: 0.004, adultDeath: 0.006, hunger: 0.08,
     births: 0.045, food: 1.4, settlers: null, leave: { below: 0, rate: 0, always: 0 },
-    moodSpeed: 0.7, watch: 3, tower: 6, muster: 40, winterMood: -2, start: { people: 56, kids: 18, elders: 4 }, spirit: 'fear',
+    moodSpeed: 0.7, watch: 3, tower: 6, muster: 40, winterMood: -2, start: { people: 56, kids: 18, elders: 4 }, founders: { people: 8, kids: 3, elders: 0 }, spirit: 'fear',
   },
 };
 

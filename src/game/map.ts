@@ -98,15 +98,23 @@ const TERRAIN: Record<string, Terrain> = {
 };
 
 /** The human river-valley start map (kept for older saves and tests). */
-export const generateHumanMap = (seed = 7, size = MAP_SIZE) => generateMap('humans', seed, size);
+export const generateHumanMap = (seed = 7, size = MAP_SIZE, start: Start = 'hamlet') => generateMap('humans', seed, size, start);
 
 /**
- * Generates a race's start map. Deterministic for a given race, seed and size.
- * Layout: a river (a spring-fed stream for elves) crosses the land, two roads cross at the founding
- * hall, a hamlet sits at the crossing, fields lie around it and forest fills the edges, as thick
- * or as thin as the race's land.
+ * How a realm begins. 'founding' (every new realm): only the race's fortress, its gate road joined
+ * to the main road. 'hamlet': the older start with a village, fields and a mill already built,
+ * kept for older tests and scripted checks.
  */
-export function generateMap(race: string, seed = 7, size = MAP_SIZE): GameMap {
+export type Start = 'founding' | 'hamlet';
+
+/**
+ * Generates a race's start map. Deterministic for a given race, seed, size and start.
+ * Layout: a river (a spring-fed stream for elves) crosses the land, the main road runs east to west,
+ * the founding hall stands just north of it, and forest fills the edges, as thick or as thin as the
+ * race's land. The 'hamlet' start adds a village, fields and a mill around the crossing.
+ */
+export function generateMap(race: string, seed = 7, size = MAP_SIZE, start: Start = 'hamlet'): GameMap {
+  const hamlet = start === 'hamlet';
   const T = TERRAIN[race] ?? TERRAIN.humans;
   const rng = new Rng(seed);
   const tiles: Tile[] = [];
@@ -129,11 +137,12 @@ export function generateMap(race: string, seed = 7, size = MAP_SIZE): GameMap {
       if (t && d <= 2.6) { t.g = 'water'; t.pool = 1; }
     }
   }
-  // Roads: one east to west through the crossroads, one from the hall's gate south across the river, and a lane by the hall.
+  // Roads: the main road east to west, and the hall's gate road down to it. The hamlet start also
+  // runs the gate road on south to the edge and lays a lane by the hall.
   const road = (x: number, y: number) => { const t = at(x, y); if (t && !t.pool) t.g = t.g === 'water' ? 'bridge' : 'road'; };
   for (let x = 1; x < size - 1; x++) road(x, c + 1);
-  for (let y = c - 3; y < size - 2; y++) road(c, y); // ends at the hall's gate
-  for (let x = c - 3; x <= c + 3; x++) { const t = at(x, c - 2); if (t && t.g === 'grass') t.g = 'road'; }
+  for (let y = c - 3; y < (hamlet ? size - 2 : c + 1); y++) road(c, y); // starts at the hall's gate
+  if (hamlet) for (let x = c - 3; x <= c + 3; x++) { const t = at(x, c - 2); if (t && t.g === 'grass') t.g = 'road'; }
 
   // Forest from smooth noise, thicker toward the edges; the land near the water and the hamlet stays open.
   const n1 = valueNoise(seed, 7), n2 = valueNoise(seed + 101, 3);
@@ -151,7 +160,7 @@ export function generateMap(race: string, seed = 7, size = MAP_SIZE): GameMap {
   }
 
   // Field strips on open ground around the hamlet.
-  for (const [dx, dy] of T.fields) for (let y = c + dy; y < c + dy + 2; y++) for (let x = c + dx; x < c + dx + 3; x++) {
+  if (hamlet) for (const [dx, dy] of T.fields) for (let y = c + dy; y < c + dy + 2; y++) for (let x = c + dx; x < c + dx + 3; x++) {
     const t = at(x, y); if (t && t.g === 'grass') t.g = 'field';
   }
 
@@ -164,6 +173,7 @@ export function generateMap(race: string, seed = 7, size = MAP_SIZE): GameMap {
     m.buildings.push({ type, x, y });
   };
   place(c, c - 4, 'keep');
+  if (!hamlet) return m;
   ([[-1, 0, 'cottage'], [1, 0, 'market'], [-1, -1, 'cottage'], [1, -1, 'cottage'], [-1, 2, 'smithy'],
     [1, 2, 'cottage'], [-2, 0, 'cottage'], [2, 0, 'cottage'], [-1, -3, 'cottage'], [1, -3, 'cottage'],
     [2, 2, 'watch'], [-8, 2, 'farm'], [7, -7, 'farm'], [-1, 6, 'farm']] as [number, number, BuildingType][])

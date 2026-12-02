@@ -12,7 +12,7 @@ const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-un
 const errs = [];
 for (const r of (process.env.ONLY ?? 'humans,elves,dwarves,orcs').split(',')) {
   const ctx = await b.newContext({ ...devices['iPhone 13'] });
-  await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.localOnly', '1'); } catch { /* blocked */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('realmforge.localOnly', '1'); localStorage.setItem('realmforge.start', 'hamlet'); } catch { /* blocked */ } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errs.push(`${r}: ${e.message}`));
   await page.goto(base); await page.waitForSelector('#race');
