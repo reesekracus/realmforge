@@ -13,13 +13,22 @@ import { TH, TW, isoX, isoY } from './iso';
 
 export interface GroundTextures { ground: CanvasImageSource; water: CanvasImageSource; road: CanvasImageSource; field: CanvasImageSource; bridge?: CanvasImageSource; style?: BridgeStyle }
 
-/** How a race builds its bridges: deck texture comes from GroundTextures.bridge, these are the beams and rails. */
-export interface BridgeStyle { beam: string; rail: string; post: string; stone?: boolean }
+/**
+ * How a race builds its bridges and roads. Bridges: the deck texture comes from GroundTextures.bridge,
+ * these are the beams and rails. Roads: on stony or ashen land the paving matches the ground too
+ * closely, so those races get a darker kerb, a wider bed and a tint that sets the road apart.
+ */
+export interface BridgeStyle {
+  beam: string; rail: string; post: string; stone?: boolean;
+  road?: { kerb: string; kerbW: number; bedW: number; tint: string };
+}
 export const BRIDGE_STYLES: Record<string, BridgeStyle> = {
   humans: { beam: '#4a3220', rail: '#7a5434', post: '#3a2616' },
   elves: { beam: '#6f6a58', rail: '#cfc6a2', post: '#8c8466' },
-  dwarves: { beam: '#4c4e55', rail: '#8d9099', post: '#5d6068', stone: true },
-  orcs: { beam: '#1f1915', rail: '#3b2e26', post: '#140f0c' },
+  // Dressed flagstones, warmer and lighter than the grey scree around them.
+  dwarves: { beam: '#4c4e55', rail: '#8d9099', post: '#5d6068', stone: true, road: { kerb: 'rgba(16,12,9,.7)', kerbW: 1.02, bedW: 0.8, tint: 'rgba(240,206,150,.26)' } },
+  // Black cobbles trodden dark, against the pale cracked ash.
+  orcs: { beam: '#1f1915', rail: '#3b2e26', post: '#140f0c', road: { kerb: 'rgba(8,5,4,.68)', kerbW: 1.02, bedW: 0.8, tint: 'rgba(22,12,10,.38)' } },
 };
 
 /** A canvas that works on the page and in a worker: OffscreenCanvas where there is one. */
@@ -174,8 +183,10 @@ export function paintChunk(map: GameMap, tex: GroundTextures, cx: number, cy: nu
     layer(w, pattern(tex.water, 0.5 * GS), 4, 1);
     if (season === 3) layer(w, 'rgba(205,225,238,.42)', 4, 0.96);
   }
-  layer('road', 'rgba(30,20,10,.32)', 5, 0.95);
-  layer('road', pattern(tex.road, 0.4 * GS), 2, 0.72);
+  const rd = tex.style?.road;
+  layer('road', rd?.kerb ?? 'rgba(30,20,10,.32)', rd ? 4 : 5, rd?.kerbW ?? 0.95);
+  layer('road', pattern(tex.road, 0.4 * GS), 2, rd?.bedW ?? 0.72);
+  if (rd) layer('road', rd.tint, 2, rd.bedW);
   if (season === 3) layer('road', 'rgba(236,240,244,.4)', 3, 0.6);
 
   drawBridges(g, map, near, tex, px, py, season);
