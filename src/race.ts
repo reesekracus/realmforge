@@ -5,6 +5,7 @@
  */
 import { INFO } from './game/peoples';
 import { RACES, Race } from './game/races';
+import { menuMusic, unlock } from './audio';
 
 const ico = (n: string, c = 'i') => `<svg class="${c}"><use href="#i-${n}"/></svg>`;
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -51,6 +52,8 @@ export function showRaceSelect(opt: { back?: string; start?: Race } = {}): Promi
     i = (k + RACES.length) % RACES.length;
     const r = RACES[i], I = INFO[r];
     wearColours(r);
+    // Each people's page plays that people's own music.
+    menuMusic(r);
     q('#rBg').style.backgroundImage = `url(${art(r)})`;
     q('#rTag').textContent = I.tag;
     q('#rName').textContent = I.realm;
@@ -65,8 +68,12 @@ export function showRaceSelect(opt: { back?: string; start?: Race } = {}): Promi
   set(i);
 
   return new Promise((resolve) => {
-    const done = (r: Race | null) => { removeEventListener('keydown', key); root.remove(); resolve(r); };
+    // Sound may only start from a touch or key: the first one here starts the music.
+    const wake = () => { unlock(); menuMusic(RACES[i]); };
+    root.addEventListener('pointerdown', wake, { capture: true });
+    const done = (r: Race | null) => { removeEventListener('keydown', key); root.remove(); if (!r) menuMusic('hall'); resolve(r); };
     const key = (e: KeyboardEvent) => {
+      wake();
       if (e.key === 'ArrowRight') set(i + 1);
       else if (e.key === 'ArrowLeft') set(i - 1);
       else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) done(RACES[i]);

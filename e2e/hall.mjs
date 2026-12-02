@@ -48,6 +48,20 @@ check(/data:image/.test(thumb), 'its card shows a painting of the town');
 check(/Continue/.test(await page.textContent('#hCont')), 'a Continue card for the realm played last');
 check(await page.isVisible('#hall .hlogo .shield') && await page.isVisible('#hall .hlogo svg'), 'the stone shield and wordmark top the Hall');
 
+// 2b. Settings right on the Hall: sound, display, credits.
+await page.click('#hSet');
+await page.waitForSelector('#hSetS .hpanel');
+await page.screenshot({ path: `${out}/hall_settings.png` });
+await page.click('#hSetS [data-pref=text][data-v="1.15"]');
+check(await page.evaluate(() => JSON.parse(localStorage.getItem('realmforge.prefs.v1')).text === 1.15), 'Hall settings change the text size');
+await page.click('#hSetS [data-pref=text][data-v="1"]');
+await page.click('#hsCred');
+check(/FLUX/.test(await page.textContent('#hSetS')), 'Credits open from the Hall settings');
+await page.click('#hsClose');
+check(!(await page.$('#hSetS')), 'the settings panel closes');
+const hallTrack = await page.evaluate(() => window.realmforgeAudio().track);
+check(/night/.test(hallTrack ?? ''), `the Hall plays quiet music after a tap (${hallTrack})`);
+
 // 3. Found a second realm from the Hall; back from the race choice returns to the Hall.
 await page.click('#hFound');
 await page.waitForSelector('#race');
@@ -56,6 +70,11 @@ await page.waitForSelector('#hall .hcard');
 check(true, 'back from choosing a people returns to the Hall');
 await page.click('#hFound');
 await page.waitForSelector('#race');
+await page.waitForTimeout(300);
+const t1 = await page.evaluate(() => window.realmforgeAudio().track);
+await page.click('.rcard[data-r=orcs]'); await page.waitForTimeout(300);
+const t2 = await page.evaluate(() => window.realmforgeAudio().track);
+check(/^humans_/.test(t1 ?? '') && /^orcs_/.test(t2 ?? ''), `each people's page plays its own music (${t1}, then ${t2})`);
 await page.click('.rcard[data-r=elves]'); await page.click('#rGo');
 await ready();
 await page.evaluate(() => { const R = window.realmforge; R.state.guide = -1; for (let k = 0; k < 4; k++) R.month(); });
