@@ -10,6 +10,7 @@ Trimmed, faded and levelled for the game. Thank you to every composer.
   elves_1.mp3   "Soft Mysterious Harp Loop" by VWolfdog. CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). https://opengameart.org/content/soft-mysterious-harp-loop
   elves_2.mp3   "Fantasy Music - Night Town" by Angus Macnaughton (Amacnaughton), 2014. CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Shortened. https://opengameart.org/content/fantasy-music-night-town
   dwarves_1.mp3 "Throne Room" by Of Far Different Nature. CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/). https://opengameart.org/content/throne-room
+  dwarves_2.mp3 "Fantasy - The March upon the Red Mountain" by HitCtrl. CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). https://opengameart.org/content/fantasy-the-march-upon-the-red-mountain
   orcs_1.mp3    "Orcs Victorious" (2024 version) by Bobjt. CC0. https://opengameart.org/content/orcs-victorious
   orcs_2.mp3    "War: Humans March" by Bobjt and tridentkeep, 2025. CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). https://opengameart.org/content/war-humans-march
   night_1.mp3, night_2.mp3, danger_1.mp3, danger_2.mp3: public-domain (CC0) pieces from the 'cc0-music-captioned'

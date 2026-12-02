@@ -21,7 +21,7 @@ export type Mood = 'day' | 'calm' | 'danger';
 export interface Scene { race: string; deep: boolean; season: number; danger: boolean; people: number }
 
 const MUSIC: Record<string, string[]> = {
-  humans: ['humans_1', 'humans_2'], elves: ['elves_1', 'elves_2'], dwarves: ['dwarves_1'], orcs: ['orcs_1', 'orcs_2'],
+  humans: ['humans_1', 'humans_2'], elves: ['elves_1', 'elves_2'], dwarves: ['dwarves_1', 'dwarves_2'], orcs: ['orcs_1', 'orcs_2'],
   calm: ['night_1', 'night_2'], danger: ['danger_1', 'danger_2'],
 };
 /** How loud each effect sits in the mix, before the player's own volume. */
