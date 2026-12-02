@@ -852,14 +852,14 @@ function renderSheet() {
       <div class="btnrow"><button class="btn sec" id="guideBtn">Show the guide again</button><button class="btn sec" id="creditsBtn">Credits</button><button class="btn sec" id="resetBtn">Start a new realm</button></div>`;
   } else if (sheet === 'credits') {
     title = 'Credits';
-    const part = (head: string, lines: [string, string][]) => `<div class="sgroup"><div class="slab"><span>${head}</span></div><div class="rows credits">${lines.map(([a, b]) => row(a, b)).join('')}</div></div>`;
+    const part = (head: string, lines: [string, string][]) => `<div class="sgroup"><div class="slab"><span>${head}</span></div><div class="credits">${lines.map(([a, b]) => `<p><b>${a}</b><span>${b}</span></p>`).join('')}</div></div>`;
     body = `<div class="crhead"><b>Realmforge</b><p class="hint">A free city builder of the high-fantasy realms.</p></div>
       ${part('Art', [['Buildings, townsfolk, cards and legends', 'Painted with FLUX.1 [schnell], Black Forest Labs (Apache 2.0)'], ['Icons and frames', 'Drawn for the game']])}
       ${part('Music', [['Twelve pieces, public domain', 'CC0 music libraries incl. FreePD, via the cc0-music-captioned collection'], ['Trimmed, faded and levelled', 'For the game']])}
       ${part('Sound', [['Effects and ambience', 'SFXMint CC0 Sound Effects (CC0 1.0)'], ['Button taps and toggles', 'SFX Kit by Wyzowl (CC0 1.0)']])}
       ${part('Type', [['Cinzel and Cinzel Decorative', 'Natanael Gama (SIL Open Font License)'], ['Cormorant Garamond', 'Christian Thalmann (SIL Open Font License)'], ['Alegreya Sans', 'Huerta Tipográfica (SIL Open Font License)']])}
       ${part('Built with', [['PixiJS', 'MIT License'], ['Vite and TypeScript', 'MIT and Apache 2.0'], ['Saves', 'Cloudflare Workers and D1']])}
-      <div class="btnrow"><a class="btn sec" href="audio/CREDITS.txt" target="_blank" rel="noopener">Every music and sound file</a><button class="btn sec" id="backSet">Back to settings</button></div>`;
+      <div class="btnrow"><a class="btn sec" href="audio/CREDITS.txt" target="_blank" rel="noopener">Sound files</a><button class="btn sec" id="backSet">Settings</button></div>`;
   } else if (sheet === 'saves') {
     title = 'Saves';
     body = `<div id="savesList"><p class="hint">Gathering your saves…</p></div>
@@ -1018,8 +1018,8 @@ function renderSheet() {
   };
   const gb = document.getElementById('guideBtn');
   if (gb) gb.onclick = () => { s.guide = 0; closeInfo(); showGuide(); save(); };
-  const cr = document.getElementById('creditsBtn'); if (cr) cr.onclick = () => openStat('credits');
-  const bs = document.getElementById('backSet'); if (bs) bs.onclick = () => openStat('settings');
+  const cr = document.getElementById('creditsBtn'); if (cr) cr.onclick = () => { openStat('credits'); $('#infoB').scrollTop = 0; };
+  const bs = document.getElementById('backSet'); if (bs) bs.onclick = () => { openStat('settings'); $('#infoB').scrollTop = 0; };
   const ib = document.getElementById('installBtn');
   if (ib) ib.onclick = async () => {
     if (!installPrompt) return;
