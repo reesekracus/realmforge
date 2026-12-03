@@ -408,7 +408,13 @@ export class WorldView {
   refresh(changed: number[]) {
     if (!this.ready) return;
     const map = this.map;
-    for (const i of changed) this.syncTrees(i);
+    // Trees beside a changed tile may need to step back from a new road, or fill in again.
+    const near = new Set<number>();
+    for (const i of changed) {
+      const x = i % map.size, y = Math.floor(i / map.size);
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (x + dx >= 0 && x + dx < map.size && y + dy >= 0 && y + dy < map.size) near.add((y + dy) * map.size + x + dx);
+    }
+    for (const i of near) this.syncTrees(i);
     this.syncLifeTrees();
     this.syncBuildings();
     const n = Math.ceil(map.size / CHUNK), reach = TW * 2;
@@ -447,9 +453,20 @@ export class WorldView {
     if (t.g === 'forest') {
       // Jitter positions and thin the forest edge so woods read as natural, not tiled.
       const r1 = (t.v * 13.7) % 1, r2 = (t.v * 29.3) % 1, r3 = (t.v * 51.1) % 1;
-      const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => x + dx < 0 || x + dx >= map.size || map.tiles[(y + dy) * map.size + x + dx]?.g !== 'forest').length;
-      out.push(...this.tree(cx - 8 + (r1 - 0.5) * 14, cy - 2 + (r2 - 0.5) * 6, 1, t.v, x + y));
-      if (edge < 2 || r3 > 0.5) out.push(...this.tree(cx + 9 + (r2 - 0.5) * 12, cy + 5 + (r1 - 0.5) * 6, 0.9, (t.v * 7) % 1, x + y + 0.05));
+      const at = (dx: number, dy: number) => x + dx < 0 || x + dx >= map.size || y + dy < 0 || y + dy >= map.size ? undefined : map.tiles[(y + dy) * map.size + x + dx];
+      const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => at(dx, dy)?.g !== 'forest').length;
+      // A road just behind this tile would vanish under its crowns, so the trees here step back, and fewer, smaller ones stand.
+      const isRoad = (dx: number, dy: number) => { const g = at(dx, dy)?.g; return g === 'road' || g === 'bridge'; };
+      const roadBehind = isRoad(-1, 0) || isRoad(0, -1) || isRoad(-1, -1);
+      // Tall crowns two rows in front still reach over the road.
+      const roadNear = roadBehind || isRoad(-2, 0) || isRoad(0, -2) || isRoad(-2, -1) || isRoad(-1, -2) || isRoad(1, -1) || isRoad(-1, 1);
+      const roadBeside = roadNear || isRoad(1, 0) || isRoad(0, 1);
+      if (roadBehind) {
+        out.push(...this.tree(cx + (r1 - 0.5) * 10, cy + 9, 0.74, t.v, x + y + 0.05));
+      } else {
+        out.push(...this.tree(cx - 8 + (r1 - 0.5) * 14, cy - 2 + (r2 - 0.5) * 6 + (roadNear ? 6 : 0), roadNear ? 0.8 : roadBeside ? 0.88 : 1, t.v, x + y));
+        if (!roadBeside && (edge < 2 || r3 > 0.5)) out.push(...this.tree(cx + 9 + (r2 - 0.5) * 12, cy + 5 + (r1 - 0.5) * 6, 0.9, (t.v * 7) % 1, x + y + 0.05));
+      }
     } else if (t.g === 'grass' && t.b < 0 && t.v <= 0.035) {
       out.push(...this.tree(cx + (t.v * 300 - 5), cy, 0.95, (t.v * 97) % 1, x + y));
     }

@@ -290,11 +290,10 @@ img.i.l.pi{width:36px;height:36px}
 #app:not(.browser) .need .col{gap:3px}
 #app:not(.browser) .need .tr{height:28px}
 #app:not(.browser) .need .col img.pi{width:20px;height:20px}
-#app:not(.browser) .h4 .crier{align-items:center;min-height:56px;padding-top:4px;padding-bottom:4px}
-#app:not(.browser) .crier b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;line-height:1.25}
+#app:not(.browser) .h4 .crier{align-items:center;min-height:var(--needH,56px);padding-top:3px;padding-bottom:3px}
+#app:not(.browser) .crier b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;line-height:1.18}
 #app:not(.browser) .crier.open b{-webkit-line-clamp:12}
 #app:not(.browser) .crier small{line-height:1.2}
-#app:not(.browser) .crier.guide b{-webkit-line-clamp:2}
 /* the four stat chips share the phone's width instead of running off the edge */
 #app:not(.browser) .h2{right:12px}
 #app:not(.browser) .h2 .chip{flex:1 1 0;min-width:0;justify-content:center;padding:0 8px 0 6px;gap:4px}

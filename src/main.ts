@@ -377,7 +377,9 @@ function advanceGuide(did: Tool) {
   s.guide++;
   showGuide();
 }
-/** On phones the crier shows one line; a first tap on cut-off news opens the whole of it, the next tap acts on it. */
+// On phones the crier is as tall as the Need box beside it, so two lines of news fit without taking more of the map.
+new ResizeObserver(() => $('#crier').style.setProperty('--needH', `${Math.round($('#needBtn').getBoundingClientRect().height)}px`)).observe($('#needBtn'));
+/** On phones the crier shows two lines; a first tap on cut-off news opens the whole of it, the next tap acts on it. */
 let crierShut = 0;
 const crierOpen = (on: boolean) => {
   $('#crier').classList.toggle('open', on);
@@ -1703,6 +1705,8 @@ document.addEventListener('click', (e) => {
   uncovered: (k: Exclude<Overlay, 'soil'>) => { const cov = coverage(s.map, ...OVL[k].types); return s.map.buildings.filter((b) => D(b.type).homes && !b.ruin && !cov[b.y * s.map.size + b.x]).map((b) => ({ x: b.x, y: b.y })); },
   raiseWonder: () => { const why = raiseWonder(s); if (!why) { undo.length = 0; const w = wonderOf(s)!; (s.deep?.buildings.includes(w) ? deepView : land)?.refresh([w.y * mapOf(s).size + w.x]); fc = forecast(); hud(); } return why; },
   holdRite: (k: RiteKind) => { const why = holdRite(s, k); if (!why) { fc = forecast(); hud(); } return why; },
+  /** Lays road along a path, as the drag tool does. */
+  road(path: { x: number; y: number }[]) { const ch = placeRoad(s, path, undo); if (ch) changed(ch, null); return ch?.tiles.length ?? 0; },
   /** Raises a wall along a path, as the drag tool does. */
   wall(path: { x: number; y: number }[]) { const ch = placeWall(s, path, undo); if (ch) changed(ch, null); return ch?.tiles.length ?? 0; },
   /** Brings a threat on now (for tests): warned this month, strikes next month. */
