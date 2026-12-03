@@ -14,4 +14,4 @@ export function wordmark(cls = 'wmk') {
   <path d="M110 128 H570" stroke="#8fae7a" stroke-width="2" stroke-dasharray="2 6" stroke-linecap="round"/></svg>`;
 }
 /** The shield and the wordmark together. */
-export const logo = (cls = 'logo') => `<div class="${cls}"><img class="shield" src="art/logo_shield.webp" alt="" width="362" height="480">${wordmark()}</div>`;
+export const logo = (cls = 'logo') => `<div class="${cls}"><span class="shieldw"><img class="shield" src="art/logo_shield.webp" alt="" width="362" height="480"><i class="glint" aria-hidden="true"></i></span>${wordmark()}</div>`;

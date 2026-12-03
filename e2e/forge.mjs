@@ -61,9 +61,23 @@ for (const [who, opts] of [['laptop', { viewport: { width: 1440, height: 900 }, 
   await page.screenshot({ path: `${out}/forge_${who}_settings.png` });
   await page.click('#infoClose');
   // To the Hall.
+  // The Council's advisers and the crier have painted faces.
+  await page.click('#councilBtn'); await page.waitForSelector('#info:not([hidden]) .adv .face img');
+  await page.waitForTimeout(800);
+  check(await page.$$eval('#info .adv .face img, #crier .cface', (els) => els.length >= 5 && els.every((e) => e.complete && e.naturalWidth > 0)), `${who}: advisers and crier have portraits`);
+  await page.screenshot({ path: `${out}/forge_${who}_council.png` });
+  await page.click('#infoClose');
+  // The map has cloud shadows and light, and a tier-up raises a standard.
+  check(await page.$eval('#atmo', (e) => /^s\d$/.test(e.className) && getComputedStyle(e.querySelector('.shade')).backgroundImage.includes('cloudshade')), `${who}: cloud shadows and light over the map`);
+  await page.evaluate(() => window.realmforge.ceremony('Village'));
+  await page.waitForTimeout(900);
+  check(await page.$eval('#cer', (e) => !!e.querySelector('.cer-plq') && /Village/.test(e.textContent)), `${who}: the tier-up ceremony shows`);
+  await page.screenshot({ path: `${out}/forge_${who}_ceremony.png` });
+  await page.mouse.click(5, 5); await page.waitForTimeout(900);
   await page.click('#setBtn'); await page.click('#hallBtn');
   await page.waitForSelector('#hall .hcard', { timeout: 30000 }); await page.waitForTimeout(1500);
   await page.screenshot({ path: `${out}/forge_${who}_hall.png` });
+  check(await page.$$eval('#hall .hlive .hl-img', (els) => els.length === 1), `${who}: the Hall painting is alive`);
   check(await page.$$eval('#hall img.hstd', (els) => els.length > 0 && els.every((e) => e.complete && e.naturalWidth > 0)), `${who}: Hall cards carry their people's banner`);
   check(await page.$$eval('img.pi', (els) => els.every((e) => e.naturalWidth > 0)), `${who}: painted icons load`);
   const wide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);

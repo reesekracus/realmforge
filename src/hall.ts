@@ -17,6 +17,7 @@ import { showLogin } from './login';
 import { POINTER, adoptRow, saveKeyFor, store, thumbKeyFor } from './realms';
 import { logo } from './ui/logo';
 import { ico } from './ui/icons';
+import { livingHall } from './ui/living';
 
 export type HallChoice = { play: Race } | { found: true };
 
@@ -101,6 +102,7 @@ export function showHall(): Promise<HallChoice> {
     <div id="hLayer"></div>
   </section>`);
   const root = document.getElementById('hall')!;
+  livingHall(root);
   // The cards rise in one after another the first time the Hall opens, not on every redraw.
   setTimeout(() => document.getElementById('hGrid')?.classList.remove('intro'), 1600);
   const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector(s) as T;

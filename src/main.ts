@@ -34,6 +34,7 @@ import { AUTOSAVES, Graphics, TEXT_SIZES, VOLUMES, onPrefs, prefs, setPref } fro
 import { Sfx, audioState, play, setScene, unlock, warm } from './audio';
 import { coinsTo, floatText, roll } from './ui/juice';
 import { ico, paintIcons } from './ui/icons';
+import { ceremony } from './ui/ceremony';
 paintIcons();
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -672,6 +673,7 @@ function month() {
     const opened = (Object.keys(BUILD) as Tool[]).filter((k) => D(k).tier === tier1).map((k) => D(k).name);
     play('fanfare');
     announce(`${CITY} is now a ${tier1}!${opened.length ? ' New to build: ' + opened.join(', ') + '.' : ''}`, 'omen');
+    ceremony({ race: RACE, kicker: `${CITY} is now a`, title: tier1, line: opened.length ? `New to build: ${opened.join(', ')}` : undefined });
   } else if (r.food.fed < 1) announce('People are going hungry. Build farmsteads, or a mill on the river.', 'danger');
   else if (s.gold < 0) announce('The treasury is empty. Raise the tithe or build market stalls.', 'danger');
   else if (s.gold < 150 && !(s.tips ?? []).includes('gold')) tipOnce('gold');
@@ -734,6 +736,7 @@ function hud() {
   roll($('#bGold'), Math.round(s.gold));
   roll($('#sPeople'), Math.round(s.people));
   $('#sFood').textContent = pct(fc.food.fed);
+  $('#atmo').className = inDeep(s) ? 'deep' : `s${season(s)}`;
   $('#sMood').textContent = `${s.mood}%`;
   $('[data-stat=gold]').classList.toggle('bad', s.gold < 0);
   $('[data-stat=food]').classList.toggle('bad', fc.food.fed < 1);
@@ -844,7 +847,7 @@ function renderSheet() {
   } else if (sheet === 'council') {
     tipOnce('council');
     title = 'The Council';
-    body = council(r).map(([i, who, text]) => `<div class="adv"><i>${ico(i)}</i><div><b>${who}</b><p>${text}</p></div></div>`).join('')
+    body = council(r).map(([i, who, text, f]) => `<div class="adv">${f ? face(f) : `<i>${ico(i)}</i>`}<div><b>${who}</b><p>${text}</p></div></div>`).join('')
       + (news.length ? `<div class="slab" style="margin-top:6px"><span>The crier’s record</span></div><div class="rows">${news.slice(-6).reverse().map((n) => row(n.text, `${SEASONS[Math.floor((n.m % 12) / 3)]} ${Math.floor(n.m / 12) + 1}`)).join('')}</div>` : '');
   } else if (sheet === 'settings') {
     title = 'Settings';
@@ -893,7 +896,7 @@ function renderSheet() {
     body = `<div class="verdict${bad ? ' bad' : ''}">${rp.head}</div>
       <div class="rows">${rp.rows.map(([l, v]) => row(l, v, v !== '0' && v !== '0 gold' ? 'dn' : '')).join('')}</div>
       ${rp.helped.length ? `<div><div class="slab"><span>What helped</span></div><ul class="helped">${rp.helped.map((h) => `<li>${h}</li>`).join('')}</ul></div>` : ''}
-      <div class="adv"><i>${ico('shield')}</i><div><b>The Captain of the Watch</b><p>${rp.advice}</p></div></div>
+      <div class="adv">${face('captain')}<div><b>The Captain of the Watch</b><p>${rp.advice}</p></div></div>
       <div class="btnrow">${th.result.burned.some(([x, y]) => s.map.buildings.some((b) => b.x === x && b.y === y && b.ruin)) ? '<button class="btn pri" id="rebuildAll">Rebuild</button>' : ''}<button class="btn sec" id="showIt">Show it</button></div>`;
   } else {
     const { x, y } = sheet, m = mapOf(s), t = tileAt(m, x, y);
@@ -1022,6 +1025,8 @@ function renderSheet() {
     const w = wonderOf(s)!, nm = D('wonder').name;
     (s.deep && s.deep.buildings.includes(w) ? deepView : land)?.refresh([w.y * mapOf(s).size + w.x]);
     announce(w.stage === 3 ? `${nm} is finished! ${WONDER_DONE[RACE]}` : `${nm} rises to its ${w.stage === 2 ? 'second' : 'third'} stage.`, 'omen', { x: w.x, y: w.y });
+    closeInfo();
+    ceremony({ race: RACE, kicker: w.stage === 3 ? 'A Wonder is finished' : `The Wonder rises · stage ${w.stage} of 3`, title: nm, line: w.stage === 3 ? WONDER_DONE[RACE] : undefined });
     fc = forecast(); hud(); save(); renderSheet();
   };
   $$('[data-rite]').forEach((b) => (b.onclick = () => {
@@ -1200,9 +1205,15 @@ addEventListener('keydown', (e) => {
 /* ---------- not in this build yet ---------- */
 $('#councilBtn').onclick = () => openStat('council');
 
+/** An adviser's painted portrait, in a bronze ring. */
+const face = (role: string) => `<i class="face"><img src="art/portraits/${RACE}_${role}.webp" alt="" loading="lazy"></i>`;
+
+// The town crier is a face too, with the bell as a badge.
+$('#crier .b').innerHTML = `<img class="cface" src="art/portraits/${RACE}_crier.webp" alt="">${ico('bell', 'cbell')}`;
+
 /** What each adviser says, from next month's forecast. */
-function council(r: MonthReport): [string, string, string][] {
-  const out: [string, string, string][] = [];
+function council(r: MonthReport): [string, string, string, string?][] {
+  const out: [string, string, string, string?][] = [];
   const g = r.gold;
   // A well-kept treasury holds one to two years of running costs.
   const costs = g.upkeep + (g.wages ?? 0) + g.roads, months = costs ? s.gold / costs : 99;
@@ -1261,10 +1272,11 @@ function council(r: MonthReport): [string, string, string][] {
   const w = wonderOf(s);
   if (w && !w.ruin) {
     const next = nextStageCost(s), nm = D('wonder').name;
-    out.push(['star', 'The Architect', next === null ? `${nm} is finished. It will be sung of for an age.` : `${nm} stands at stage ${w.stage ?? 1} of 3. The next stage needs ${fmt(next)} gold${s.gold >= next ? ', and the treasury has it.' : '.'}`]);
+    out.push(['star', 'The Architect', next === null ? `${nm} is finished. It will be sung of for an age.` : `${nm} stands at stage ${w.stage ?? 1} of 3. The next stage needs ${fmt(next)} gold${s.gold >= next ? ', and the treasury has it.' : '.'}`, 'architect']);
   }
-  out.push(['mood', RACE === 'orcs' ? 'The Overseer' : 'The Elder', worst && worst[1] < 0 ? `Folk grumble most about this: ${worst[0].toLowerCase()}.` : `The people are content. What cheers them most: ${(best ? best[0] : 'life in the realm').toLowerCase()}.`]);
-  return out.map(([i, who, text]) => [i, V(who), V(text)]);
+  out.push([RACE === 'orcs' ? 'fear' : 'mood', RACE === 'orcs' ? 'The Overseer' : 'The Elder', worst && worst[1] < 0 ? `Folk grumble most about this: ${worst[0].toLowerCase()}.` : `The people are content. What cheers them most: ${(best ? best[0] : 'life in the realm').toLowerCase()}.`]);
+  const FACE: Record<string, string> = { coin: 'steward', food: 'reeve', shield: 'captain', hammer: 'builder' };
+  return out.map(([i, who, text, f]) => [i, V(who), V(text), f ?? FACE[i]]);
 }
 
 /* ---------- threats: omens, danger cards, raids and reports ---------- */
@@ -1634,7 +1646,17 @@ land = world = new WorldView({
     }
   },
 });
-world.onFrame = () => { placeTag(); placeMarks(); };
+/** Cloud shadows and light over the land follow the camera, so they lie on the ground as you pan. */
+const atmo = $<HTMLElement>('#atmo');
+/** Cloud shadows pan and zoom with the map, and a soft mask keeps them on the land, fading out where the mist begins. */
+const followAtmo = () => {
+  const c = world?.camera?.s; if (!c || atmo.classList.contains("deep")) return;
+  const n = s.map.size, h = n * 16 * c.z, st = atmo.style;
+  st.setProperty('--cx', `${-c.x}px`); st.setProperty('--cy', `${-c.y}px`); st.setProperty('--z', String(c.z));
+  st.setProperty('--lx', `${-n * 32 * c.z - c.x}px`); st.setProperty('--ly', `${-c.y}px`);
+  st.setProperty('--lw', `${4 * h}px`); st.setProperty('--lh', `${2 * h}px`); st.setProperty('--tile', `${50 / n}%`);
+};
+world.onFrame = () => { placeTag(); placeMarks(); followAtmo(); };
 world.clock = () => ({ pace: s.paused ? 0 : s.speed, progress: acc / MONTH_MS });
 world.setSeason(season(s));
 world.init().then(() => {
@@ -1683,6 +1705,8 @@ document.addEventListener('click', (e) => {
     onThreats([{ type: 'omen', threat: t, text: `Omen: ${kind}`, first }]);
     return t.id;
   },
+  /** Shows the rank ceremony (for screenshots and tests). */
+  ceremony: (title: string) => ceremony({ race: RACE, kicker: `${CITY} is now a`, title, line: 'New to build: Watch house, Chapel' }),
   /** Jumps to a point in the current month, 0 to 1 (for tests and screenshots). */
   setProgress(p: number) { acc = p * MONTH_MS; },
   sync, push: () => sync.push(snapshot), save, essence: () => essence(),
