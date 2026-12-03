@@ -1650,7 +1650,7 @@ land = world = new WorldView({
 const atmo = $<HTMLElement>('#atmo');
 /** Cloud shadows pan and zoom with the map, and a soft mask keeps them on the land, fading out where the mist begins. */
 const followAtmo = () => {
-  const c = world?.camera.s; if (!c) return;
+  const c = world?.camera?.s; if (!c || atmo.classList.contains("deep")) return;
   const n = s.map.size, h = n * 16 * c.z, st = atmo.style;
   st.setProperty('--cx', `${-c.x}px`); st.setProperty('--cy', `${-c.y}px`); st.setProperty('--z', String(c.z));
   st.setProperty('--lx', `${-n * 32 * c.z - c.x}px`); st.setProperty('--ly', `${-c.y}px`);
