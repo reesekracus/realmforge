@@ -129,7 +129,7 @@ export function defenceAt(s: GameState, x: number, y: number, from?: { x: number
   // Orcs also muster the whole horde: one fighter for every so many adults.
   const muster = R.muster ? Math.floor(Math.max(0, s.people - s.kids - s.elders) / R.muster) : 0;
   // The garrison meets every raid, wherever it strikes.
-  const garrison = barracks * GARRISON;
+  const garrison = barracks * R.econ.garrison;
   // Orc wargs fight beside the horde; the Dread Spire's champion meets every raid.
   const pack = wargs * WARG_FIGHTERS, champion = s.race === 'orcs' && wonderAt(s) >= 3 ? CHAMPION : 0, ranged = wardens * WARDENS;
   const fighters = watch * R.watch + towers * R.tower + muster + garrison + pack + champion + ranged;
@@ -142,7 +142,7 @@ export function defenceAt(s: GameState, x: number, y: number, from?: { x: number
 /** Odds the Watch puts out a fire with nothing lost, before the season, wells, staffing and crowding. */
 export const FIRE_ODDS = 0.72;
 
-/** Fighters in each barracks. */
+/** Fighters in each barracks, before the balance pass (each race sets its own: rules(s).econ.garrison). */
 export const GARRISON = 12;
 /** Fighters: each warg kennel, the Spire's champion, each elven warden lodge. */
 export const WARG_FIGHTERS = 4, CHAMPION = 20, WARDENS = 8;
@@ -269,7 +269,7 @@ export function stepThreats(s: GameState): ThreatEvent[] {
       }
     }
     // Bandits once the town is worth robbing; raiders once it is a city.
-    for (const [kind, need, minM, gap, p, base, per] of [['bandits', 'Town', 24, 14, 0.07, 6, 80], ['raiders', 'City', 36, 16, 0.06, 14, 110]] as const) {
+    for (const [kind, need, minM, gap, p, base, per] of [['bandits', 'Town', 24, 14, 0.07, 6, 80], ['raiders', 'City', 36, 16, 0.06, 14, rules(s).econ.raiders]] as const) {
       if (!at(need) || M < minM || busy(kind) || busy(kind === 'bandits' ? 'raiders' : 'bandits') || !rested(kind, gap)) continue;
       if (!roll(kind === 'bandits' ? 19 : 21, p * L.raids)) continue;
       const ends = roadEnds(m);
@@ -417,7 +417,9 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
     const miss = 1 - ratio;
     r.outcome = ratio >= 0.5 ? 'held' : 'lost';
     const vault = live(s.map).some((b) => b.type === 'vault') || !!s.deep?.buildings.some((b) => b.type === 'vault' && !b.ruin);
-    r.gold = vault ? 0 : Math.min(Math.max(0, s.gold), Math.round(t.size * loot * miss));
+    // They carry off what they can find, and a share of the treasury itself: the closer the defence came, the less.
+    const share = t.kind === 'raiders' ? rules(s).econ.raid.raiders : t.kind === 'bandits' ? rules(s).econ.raid.bandits : 0;
+    r.gold = vault ? 0 : Math.min(Math.max(0, s.gold), Math.round(t.size * loot * miss + Math.max(0, s.gold) * share * miss));
     if (vault) r.helped.push('The hoard vault: not a coin was taken');
     r.food = Math.min(s.stores, Math.round(t.size * eat * miss * (granary(m) ? 0.5 : 1)));
     if (r.food && granary(m)) r.helped.push('The granary’s doors held');

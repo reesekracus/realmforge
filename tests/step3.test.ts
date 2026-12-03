@@ -131,7 +131,7 @@ describe('race buildings', () => {
   it('toll bridges and the shadow-forge pay gold', () => {
     const h = land('humans', 500);
     add(h.s, 'tollbridge', h.c + 2, h.c);
-    expect(stepMonth(h.s).gold.tolls).toBe(20);
+    expect(stepMonth(h.s).gold.tolls).toBe(10); // 1 gold a month for every 50 people
     const o = land('orcs', 500);
     add(o.s, 'shadowforge', o.c + 2, o.c);
     expect(stepMonth(o.s).gold.shadow).toBe(SHADOW_GOLD);

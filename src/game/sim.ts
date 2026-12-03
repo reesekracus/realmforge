@@ -19,7 +19,7 @@ import { GameMap, blightTiles, tileAt } from './map';
 export const SEASON_HARVEST = [0.9, 1.1, 1.4, 0];
 const FOOD_PER_FARM = 30;
 const MARKET_SERVES = 40;
-/** Fees from each shopper a month. */
+/** Fees from each shopper a month, before the balance pass (each race sets its own: rules(s).econ.fee). */
 export const FEE = 0.2;
 /**
  * Wages for the people who keep a town running (clerks, carters, lamplighters, gravediggers), per head.
@@ -41,7 +41,7 @@ export const ORCHARD_BEARS = 24;
 /** Gold a caravan pays for each market, and the markets one trading post serves. */
 export const CARAVAN = 2, POST_SERVES = 10;
 /** Step 3. Tolls: one gold a month for every this many people, at each toll bridge. Boats: gold for each market a harbour serves. */
-export const TOLL_PER = 25, BOAT = 4;
+export const TOLL_PER = 50, BOAT = 3;
 /** Gold a month from each shadow-forge; food from each warg kennel; orcs in a warband for each war camp. */
 export const SHADOW_GOLD = 40, WARGS = 20, WARBAND = 10;
 /** Settlers a summer tourney draws; dwarves of the lost clans who come home; how far blight reaches from a shadow-forge. */
@@ -135,6 +135,8 @@ export function stepMonth(s: GameState): MonthReport {
   const adults = Math.max(0, s.people - s.kids - s.elders);
   // Orc captives work but do not breed.
   const workers = adults + captives;
+  // Wages unpaid: with the treasury in debt, the clerks and carters grumble (see mood).
+  const unpaid = R.econ.debt && s.gold < 0;
   const staffing = jobs ? Math.min(1, workers / jobs) : 1;
   const sn = season(s);
   const ws = wonderStage(s);
@@ -204,7 +206,7 @@ export function stepMonth(s: GameState): MonthReport {
   const shoppers = Math.min(markets * MARKET_SERVES, s.people * reach.trade);
   // Human traders who settled here bring custom from other realms.
   const traders = race !== 'humans' && kin.humans ? 1 + Math.min(0.2, kin.humans / 100) : 1;
-  const fees = Math.round(shoppers * FEE * staffing * (sn === 1 ? 1.15 : 1) * traders);
+  const fees = Math.round(shoppers * R.econ.fee * staffing * (sn === 1 ? 1.15 : 1) * traders);
   const upkeep = [...bs, ...deepB].reduce((k, b) => k + (BUILD[b.type].upkeep ?? 0), 0);
   const roadTiles = m.tiles.reduce((k, t) => k + (t.g === 'road' ? 1 : 0), 0);
   const walls = bs.filter((b) => b.type === 'wall' || b.type === 'gate').length;
@@ -215,7 +217,7 @@ export function stepMonth(s: GameState): MonthReport {
   const trade = bought * TRADE_PRICE;
   // Travellers pay for beds and ale at the inns. Orcs' pits take captives, not guests.
   const inns = count('inn');
-  const travellers = orcs || !inns ? 0 : Math.round((Math.min(s.people, inns * INN_SERVES) / 15) * staffing);
+  const travellers = orcs || !inns ? 0 : Math.round((Math.min(s.people, inns * INN_SERVES) / R.econ.innPer) * staffing);
   const wages = wagesFor(s.people);
   // Caravans come along a road that leaves the map, to every trading post on it.
   const posts = bs.filter((b) => b.type === 'post' && roadToEdge(m, b)).length;
@@ -279,9 +281,14 @@ export function stepMonth(s: GameState): MonthReport {
     // A row that still helps says so; the complaint only shows once it hurts.
     const mk = Math.round(tradeCover * 14) - 4;
     mood.push([!markets ? 'No market' : reach.trade >= 0.75 && tradeCap >= 1 ? 'Markets nearby' : mk > 0 ? 'Markets for most homes' : reach.trade < 0.75 ? 'Homes far from a market' : 'Markets are crowded', mk]);
-    const sf = Math.round(safe * 12) - 5;
+    // With no Watch at all, a Town feels it more than a hamlet does.
+    const sf = Math.round(safe * 12) - (!watch && s.people >= 500 ? R.econ.raid.noWatch : 5);
     if (s.people > 60 || watch) mood.push([!watch ? 'No Watch on the streets' : safe >= 1 ? 'Safe streets (the Watch)' : sf > 0 ? 'The Watch on most streets' : reach.safety < 0.75 ? 'Homes beyond the Watch' : 'Too few watchmen', sf]);
-    mood.push([`Tithe at ${s.tithe}%`, Math.round((8 - s.tithe) * (race === 'elves' ? 1.5 : 2.5))]);
+    // Below 8% they cheer; above it they grumble, and a race may resent each point more than the last.
+    mood.push([`Tithe at ${s.tithe}%`, Math.round((8 - s.tithe) * (race === 'elves' ? 1.5 : R.econ.tithe[s.tithe > 8 ? 1 : 0]))]);
+    if (unpaid) mood.push(['Wages unpaid', -15]);
+    // A raid that got in is remembered for a year.
+    if (R.econ.raid.grief && done.some((t) => t.result!.outcome !== 'driven' && t.kind !== 'wolves' && s.month - t.strike <= 12)) mood.push(['Raided this year', -R.econ.raid.grief]);
     if (fed < 1) mood.push(['Not enough food', -Math.round((1 - fed) * 40)]);
     else if (s.stores > eaten * 2) mood.push(['Full granary', 5]);
     if (chapels || shrines) mood.push([chapels ? 'The chapel' : 'Shrine-stones', Math.round(reach.faith * (chapels ? 12 : 8))]);

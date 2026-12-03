@@ -95,7 +95,7 @@ export function newGame(seed = 7, race: Race = 'humans', start: Start = 'hamlet'
   const keep = map.buildings.find((b) => b.type === 'keep')!;
   const st = start === 'founding' ? RULES[race].founders : RULES[race].start;
   return {
-    version: 1, map, gold: start === 'founding' ? 1500 : 1000, people: st.people, kids: st.kids, elders: st.elders, stores: 260, mood: 70, tithe: 10, month: 0, speed: 1, paused: false, guide: 0, report: null, threats: newThreats(),
+    version: 1, map, gold: start === 'founding' ? RULES[race].econ.gold : 1000, people: st.people, kids: st.kids, elders: st.elders, stores: 260, mood: 70, tithe: 10, month: 0, speed: 1, paused: false, guide: 0, report: null, threats: newThreats(),
     race, city: INFO[race].city, ...(race === 'orcs' ? { captives: 0 } : {}), felled: 0,
     ...(race === 'dwarves' ? { deep: generateDeep(seed, map.size, keep) } : {}),
   };
@@ -210,15 +210,16 @@ export function reindex(m: GameMap) {
 
 /**
  * One undoable action: the tiles it touched as they were, the building list before, and the gold it
- * spent (negative for a refund). Undo gives back only that gold, so months that passed since keep their income.
+ * spent (negative for a refund). An action can be taken back only in the month it was made: after that the
+ * town has moved on (homes grew, fires burned), and pulling a building down refunds half, like any other.
  */
-export interface UndoStep { tiles: [number, Tile][]; buildings: Building[]; gold: number; label: string; deep?: boolean }
+export interface UndoStep { tiles: [number, Tile][]; buildings: Building[]; gold: number; label: string; deep?: boolean; month?: number }
 
 export interface Change { tiles: number[]; label: string; deep?: boolean; found?: Building[]; bridges?: number }
 
 function snapshot(s: GameState, idx: number[], label: string, spent: number): UndoStep {
   const m = mapOf(s);
-  return { tiles: idx.map((i) => [i, { ...m.tiles[i] }]), buildings: m.buildings.map((b) => ({ ...b })), gold: spent, label, ...(inDeep(s) ? { deep: true } : {}) };
+  return { tiles: idx.map((i) => [i, { ...m.tiles[i] }]), buildings: m.buildings.map((b) => ({ ...b })), gold: spent, label, month: s.month, ...(inDeep(s) ? { deep: true } : {}) };
 }
 
 /** Places one building. Returns the tiles that changed, or null if it can't go there. */
@@ -437,6 +438,8 @@ export function rebuild(s: GameState, x: number, y: number, undo: UndoStep[]): C
 }
 
 export function undoLast(s: GameState, undo: UndoStep[]): Change | null {
+  // Only this month's actions: anything older is dropped, never rewound.
+  if (undo.length && undo[undo.length - 1].month !== undefined && undo[undo.length - 1].month !== s.month) undo.length = 0;
   const u = undo.pop();
   if (!u) return null;
   const m = u.deep && s.deep ? s.deep : s.map;

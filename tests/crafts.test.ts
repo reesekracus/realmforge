@@ -100,7 +100,11 @@ describe('defense', () => {
     const { s, c } = land('humans', 2000);
     const d0 = defenceAt(s, c, c).fighters;
     add(s, 'barracks', 2, 2);
-    expect(defenceAt(s, c, c).fighters).toBe(d0 + 12);
+    // Humans keep 8 in each barracks since the balance pass; the other races keep 12.
+    expect(defenceAt(s, c, c).fighters).toBe(d0 + 8);
+    const d = land('dwarves', 2000), e0 = defenceAt(d.s, d.c, d.c).fighters;
+    add(d.s, 'barracks', 2, 2);
+    expect(defenceAt(d.s, d.c, d.c).fighters).toBe(e0 + 12);
   });
 
   it('a wall dragged across a road makes a gate, and defenders count half again behind it', () => {
