@@ -1,7 +1,7 @@
 import { BUILD, LEVEL_TITHE, MINE, MUSHROOMS, TRADE_FOOD, TRADE_PRICE, UPGRADE_COST, bedsOf, tierOf, tierRank } from './catalog';
 import { coverage, farmYield, inReach } from './reach';
 import { GameState, MonthReport, season, wonderStage } from './state';
-import { AETHER, riteOn } from './rites';
+import { AETHER, renewRite, riteOn } from './rites';
 import { hardWinter, newThreats } from './threats';
 import { FULL_TREASURY, INFIGHTING, REVOLT, Race, TERROR, raceOf, rules } from './races';
 import { GameMap, blightTiles, tileAt } from './map';
@@ -83,7 +83,7 @@ function landChanges(s: GameState, bs: GameMap['buildings'], ws: number) {
     }
     if (best >= 0) { const t = m.tiles[best]; t.blight = 1; if (t.g === 'forest') t.g = 'grass'; out.push(best); }
   });
-  // Elves: each windfall yard lets the forest back over one open tile a season; the Starbloom Tree, one more for each stage.
+  // Elves: each windfall yard lets the forest back over two open tiles a season; the Starbloom Tree, one more for each stage.
   if (raceOf(s) === 'elves' && s.month % 3 === 0) {
     const grow = (cx: number, cy: number, r: number, salt: number) => {
       const c: number[] = [];
@@ -95,12 +95,15 @@ function landChanges(s: GameState, bs: GameMap['buildings'], ws: number) {
       const i = c[Math.floor(draw(m.seed, s.month, salt) * c.length)];
       m.tiles[i].g = 'forest'; s.felled = Math.max(0, (s.felled ?? 0) - 1); out.push(i);
     };
-    bs.filter((b) => b.type === 'windfall').forEach((b, k) => grow(b.x, b.y, 8, 60 + k));
+    bs.filter((b) => b.type === 'windfall').forEach((b, k) => { for (let j = 0; j < WINDFALL_REGROW; j++) grow(b.x, b.y, 8, 60 + k + j * 37); });
     const w = bs.find((b) => b.type === 'wonder');
     for (let k = 0; w && k < ws; k++) grow(w.x, w.y, 14, 80 + k);
   }
   return out;
 }
+
+/** Elves: trees felled per point of mood lost, the most mood they can cost, and tiles each windfall yard regrows a season. */
+const FELL_PER = 20, FELL_CAP = 10, WINDFALL_REGROW = 2;
 
 /** Homes that can grow in one month. */
 const UPGRADES_A_MONTH = 2;
@@ -118,6 +121,7 @@ export function migrate(s: GameState) {
 
 export function stepMonth(s: GameState): MonthReport {
   migrate(s);
+  renewRite(s); // (an older save's lapsed standing rite)
   const m = s.map, bs = m.buildings.filter((b) => !b.ruin), n = m.size;
   const ruins = m.buildings.length - bs.length;
   const hard = hardWinter(s);
@@ -285,7 +289,7 @@ export function stepMonth(s: GameState): MonthReport {
     const sf = Math.round(safe * 12) - (!watch && s.people >= 500 ? R.econ.raid.noWatch : 5);
     if (s.people > 60 || watch) mood.push([!watch ? 'No Watch on the streets' : safe >= 1 ? 'Safe streets (the Watch)' : sf > 0 ? 'The Watch on most streets' : reach.safety < 0.75 ? 'Homes beyond the Watch' : 'Too few watchmen', sf]);
     // Below 8% they cheer; above it they grumble, and a race may resent each point more than the last.
-    mood.push([`Tithe at ${s.tithe}%`, Math.round((8 - s.tithe) * (race === 'elves' ? 1.5 : R.econ.tithe[s.tithe > 8 ? 1 : 0]))]);
+    mood.push([`Tithe at ${s.tithe}%`, Math.round((8 - s.tithe) * R.econ.tithe[s.tithe > 8 ? 1 : 0])]);
     if (unpaid) mood.push(['Wages unpaid', -15]);
     // A raid that got in is remembered for a year.
     if (R.econ.raid.grief && done.some((t) => t.result!.outcome !== 'driven' && t.kind !== 'wolves' && s.month - t.strike <= 12)) mood.push(['Raided this year', -R.econ.raid.grief]);
@@ -320,7 +324,9 @@ export function stepMonth(s: GameState): MonthReport {
       const woods = shareOfBeds((b) => near(b, 4, (i) => m.tiles[i].g === 'forest'));
       mood.push([woods > 0.5 ? 'The forest close about our homes' : 'Homes far from the trees', Math.round(woods * 12) - 3]);
       const felled = s.felled ?? 0;
-      if (felled >= 10) mood.push([`Trees felled (${felled})`, -Math.min(6, Math.floor(felled / 10))]);
+      if (felled >= FELL_PER) mood.push([`Trees felled (${felled})`, -Math.min(FELL_CAP, Math.floor(felled / FELL_PER))]);
+      // The Westward Quay with the aether full: the songs of those who sailed come back over the sea.
+      if (count('quay') && (s.aether ?? 0) >= AETHER.cap) mood.push(['Songs of the West', 3]);
       const smoke = shareOfBeds((b) => homesList.length > 0 && bs.some((o) => o.type === 'smithy' && (o.x - b.x) ** 2 + (o.y - b.y) ** 2 <= 9.5));
       if (smoke > 0) mood.push(['Smoke from the smithy', -Math.round(smoke * 8)]);
     }
@@ -351,7 +357,7 @@ export function stepMonth(s: GameState): MonthReport {
   const births = room > 0 ? Math.min(room, roundish(adults * R.births * (0.5 + mf) * fed * (sn === 0 ? 1.25 : 1) * bloom, 1)) : 0;
   const S = R.settlers;
   const drawn = !S ? false : S.needs === 'forest' ? shareOfBeds((b) => near(b, 3, (i) => m.tiles[i].g === 'forest')) >= 0.3 : S.needs === 'treasury' ? s.gold >= FULL_TREASURY : true;
-  let settlers = S && drawn && room > births && s.mood >= S.minMood && fed >= 1 ? Math.min(room - births, S.base ? Math.round(S.base + s.people * S.rate * mf) : roundish(s.people * S.rate * mf, 7)) : 0;
+  let settlers = S && drawn && room > births && s.mood >= (S.hamlet !== undefined && s.people < 100 ? S.hamlet : S.minMood) && fed >= 1 ? Math.min(room - births, S.base ? Math.round(S.base + s.people * S.rate * mf) : roundish(s.people * S.rate * mf, 7)) : 0;
   // The summer tourney draws a crowd, and some stay.
   if (race === 'humans' && count('tourney') && s.month % 12 === 3 && s.mood >= 50) settlers = Math.min(Math.max(0, room - births), settlers + TOURNEY_SETTLERS);
   // The Deep Throne Hall finished: the lost clans come home, once.
@@ -443,6 +449,8 @@ export function stepMonth(s: GameState): MonthReport {
   };
 
   s.month += 1;
+  // A standing rite is held again the month it runs out, so it never lapses while the aether lasts.
+  renewRite(s);
   const report: MonthReport = {
     homes, workers, jobs, staffing,
     food: { grown, eaten, fed, farms, soil, millBonus, toolBonus, season: sn, ...(wild || wildYear ? { hunted, fished, fruit, wildYear, ...(wargs ? { wargs } : {}) } : {}), ...(bakeBonus ? { bakeBonus } : {}), ...(mushrooms ? { mushrooms } : {}), ...(tradeHalls ? { bought } : {}) },

@@ -9,7 +9,7 @@ import icons from './ui/icons.svg.html?raw';
 import { BUILD, CATEGORIES, CLEAR_COST, Category, UPGRADE_COST, WONDER_COST, bedsOf, builds, MINE, MUSHROOMS, TIERS, TRADE_FOOD, nextTier, tierOf, tierRank } from './game/catalog';
 import { BuildingType, openDoor, tileAt } from './game/map';
 import { FEAST, HUNT, ORCHARD_BEARS, roadToEdge, WARLORD, feastBlock, fearBand, feastCost, holdFeast, homeNeeds, migrate, stepMonth, welcome } from './game/sim';
-import { AETHER, RITES, RiteKind, holdRite, riteBlock, riteOn } from './game/rites';
+import { AETHER, RITES, RiteKind, holdRite, riteBlock, riteOn, setStanding } from './game/rites';
 import { FOES, HOUSE_NAMES, INFO, foeName, voice } from './game/peoples';
 import { showRaceSelect, wearColours } from './race';
 import { REACH, coverage, fertility, inReach } from './game/reach';
@@ -315,18 +315,18 @@ interface Step { text: string; tab?: Category; tool?: Tool; deep?: boolean }
 /** The guided start: three steps every realm shares, one in each race's own way, then a word on what to watch. */
 const RACE_STEP: Record<Race, Step[]> = {
   humans: [{ text: 'A well beside the homes keeps any fire small. Place a well near the cottages.', tab: 'village', tool: 'well' }],
-  elves: [{ text: 'Elves dwell in the living trees. Grow a Tree-loft at the edge of the wood.', tab: 'homes', tool: 'treeloft' }],
+  elves: [{ text: 'Elves never fell a living tree for timber. Place a Windfall yard in a clearing: all built near it costs less.', tab: 'workshops', tool: 'windfall' }],
   dwarves: [{ text: 'Below the hold lies the Deep. Tap here, then cut a Mushroom hall beside the tunnel.', tab: 'deep', tool: 'mhall', deep: true }],
   orcs: [{ text: 'Orcs obey through Fear. Raise Skull pikes beside the warrens.', tab: 'defense', tool: 'pikes' }],
 };
 const LAST_WORD: Record<Race, string> = {
   humans: `${CITY} will grow by itself now. Tap gold, people, food or mood at the top to see why.`,
-  elves: `${CITY} will grow by itself now. Keep the mood above 45%, or elves sail West and never return. Tap mood to see why.`,
+  elves: `${CITY} will grow by itself now. When the mood is high (50% in the grove, 55% later) new elves come out of the woods; below 45% they sail West. Tap mood to see why.`,
   dwarves: `${CITY} will grow by itself now. Dwarves remember every wrong: tap mood to see what weighs on them.`,
   orcs: `${CITY} will grow by itself now. Keep Fear in hand: too little and they brawl, too much and the captives revolt.`,
 };
 const GUIDE: Step[] = [
-  { text: 'Families need homes. Tap here, then place a cottage beside a road.', tab: 'homes', tool: 'cottage' },
+  RACE === 'elves' ? { text: 'Elves dwell in the living trees. Tap here, then grow a Tree-loft in the wood, beside a road.', tab: 'homes', tool: 'treeloft' } : { text: 'Families need homes. Tap here, then place a cottage beside a road.', tab: 'homes', tool: 'cottage' },
   { text: 'More mouths need more bread. Place a farmstead beside a road.', tab: 'food', tool: 'farm' },
   { text: 'Now lay a road: choose Road and drag across the meadow.', tab: 'roads', tool: 'road' },
   ...RACE_STEP[RACE],
@@ -854,7 +854,7 @@ function renderSheet() {
       <div class="rows">${r.mood.map(([l, v], i) => row(l, i === 0 ? `${v}` : signed(v), i === 0 ? '' : cls(v))).join('')}
       ${row('Heading towards', `${total}%`, 'tot')}</div>
       ${fear ? `<button class="btn sec wide" id="warlordBtn"${walking || s.gold < WARLORD.cost ? ' disabled' : ''}>${ico('fear', 'i s')}${walking ? `The Warlord walks the pits until ${SEASONS[Math.floor((s.warlord! % 12) / 3)]}` : `Summon the Warlord · ${WARLORD.cost} gold`}</button>` : ''}
-      ${tip(({ humans: 'Below 35% families start to leave. Above 50% settlers arrive.', elves: 'Elves are slow to change their minds. Below 45% they begin to sail West, and never return. Above 55% others come out of the woods.', dwarves: 'Dwarves remember: ruins and raids weigh twice as long. Below 30% they leave. A full treasury and mood above 50% draw kin from other holds.', orcs: 'Overseers, the Black Tower and the Warlord raise Fear; full bellies and restless captives lower it. Below 30% the orcs brawl and captives escape, below 15% they burn. Above 85% workers flee and captives revolt.' } as Record<Race, string>)[s.race ?? 'humans'])}`;
+      ${tip(({ humans: 'Below 35% families start to leave. Above 50% settlers arrive.', elves: 'Elves are slow to change their minds. Below 45% they begin to sail West, and never return. Above 55% others come out of the woods (50% while the grove is a hamlet).', dwarves: 'Dwarves remember: ruins and raids weigh twice as long. Below 30% they leave. A full treasury and mood above 50% draw kin from other holds.', orcs: 'Overseers, the Black Tower and the Warlord raise Fear; full bellies and restless captives lower it. Below 30% the orcs brawl and captives escape, below 15% they burn. Above 85% workers flee and captives revolt.' } as Record<Race, string>)[s.race ?? 'humans'])}`;
   } else if (sheet === 'need') {
     const d = r.demand;
     const list: [string, string, number, string, string][] = [
@@ -1058,6 +1058,8 @@ function renderSheet() {
     announce(`${RITES[k].name}. ${RITE_SAY[k]}`, 'omen');
     fc = forecast(); hud(); save(); renderSheet();
   }));
+  const stand = document.getElementById('standBtn');
+  if (stand) stand.onclick = () => { setStanding(s, !s.rite?.standing); play('harp'); save(); renderSheet(); };
   const door = document.getElementById('doorBtn');
   if (door) door.onclick = () => {
     if (!door.dataset.armed) { door.dataset.armed = '1'; door.innerHTML = `${ico('alert', 'i s')}Tap again: it cannot be shut`; return; }
@@ -1241,8 +1243,11 @@ function council(r: MonthReport): [string, string, string, string?][] {
   const g = r.gold;
   // A well-kept treasury holds one to two years of running costs.
   const costs = g.upkeep + (g.wages ?? 0) + g.roads, months = costs ? s.gold / costs : 99;
+  // Settlers stay away below their race's mood line; a heavy tithe is the usual cause.
+  const S0 = RULES[s.race ?? 'humans'].settlers, gate = !S0 ? 0 : S0.hamlet !== undefined && s.people < 100 ? S0.hamlet : S0.minMood, stalled = !!gate && s.tithe > 8 && s.mood < gate && months >= 3;
   out.push(['coin', 'The Steward', g.net < 0 && months < 12
     ? `We spend ${fmt(-g.net)} gold a month more than we take in, and the treasury holds ${Math.max(0, Math.floor(months))} months of costs. Raise the tithe a little, or build market stalls near the homes.`
+    : stalled ? `No new ${RACE === 'humans' ? 'settlers' : RACE} will come while the tithe is ${s.tithe}%: the mood is ${Math.round(s.mood)}%, and settlers only come above ${gate}%. Lower the tithe, even if the coffers grow slowly.`
     : months > 24 && s.race === 'orcs' ? `The war chest holds ${fmt(s.gold)} gold, more than two years of costs. Spend it on pits, larders and war posts.`
     : months > 24 && s.tithe > 0 ? `The coffers hold ${fmt(s.gold)} gold, more than two years of costs. We could lower the tithe and the people would thank you.`
     : months < 6 && g.net >= 0 ? `The treasury holds only ${Math.floor(months)} months of costs. A wise lord keeps a year or two in hand.`
@@ -1588,11 +1593,12 @@ function wonderPanel(b: { stage?: 1 | 2 | 3 }) {
 }
 /** A shrine's sheet: the aether gathered, and the rites it pays for. */
 function ritePanel() {
-  const a = Math.floor(s.aether ?? 0);
+  const a = Math.floor(s.aether ?? 0), on = s.rite && s.rite.until > s.month ? s.rite : null;
   return `<div><div class="slab"><span>Aether</span><b>${a} / ${AETHER.cap}</b></div><div class="meter"><i style="width:${Math.min(100, (a / AETHER.cap) * 100)}%;background:#9C8BD8"></i></div></div>
     <div class="rites">${(Object.keys(RITES) as RiteKind[]).map((k) => { const why = riteBlock(s, k), on = riteOn(s, k);
       return `<button class="btn sec wide" data-rite="${k}"${why ? ' disabled' : ''}><span>${on ? ico('check', 'i s') : ico('star', 'i s')}${RITES[k].name} · ${RITES[k].cost}</span><small>${on ? why : RITES[k].does}</small></button>`; }).join('')}</div>
-    <p class="hint" style="margin:4px 0 0">A rite holds for one season. Only one at a time.</p>`;
+    ${on ? `<button class="btn ${on.standing ? 'pri' : 'sec'} wide" id="standBtn">${ico(on.standing ? 'check' : 'star', 'i s')}${on.standing ? 'Held each season · tap to stop' : 'Keep it up each season'}</button>` : ''}
+    <p class="hint" style="margin:4px 0 0">A rite holds for one season, and only one at a time. Kept up, it is held again each season while the aether lasts.</p>`;
 }
 /** News from the month just past: warbands, clans, rites running out, blight and regrowth. */
 function stepNews(r: MonthReport, rite0: RiteKind | null, away0: boolean) {

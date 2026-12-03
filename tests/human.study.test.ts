@@ -26,9 +26,9 @@ it.skipIf(!env.HUMAN)('human founding playthroughs', () => {
   const start = env.START ?? 'founding';
   const every = Number(env.EVERY ?? 2);
   for (const level of levels) for (const seed of seeds) {
-    const s = newGame(seed, 'humans', start); s.threats = newThreats(level); const undo: UndoStep[] = [];
+    const s = newGame(seed, env.RACE ?? 'humans', start); s.threats = newThreats(level); const undo: UndoStep[] = [];
     const tiers: Record<string, number> = {}; const years: any[] = []; const threats: string[] = []; const built: Record<string, number> = {};
-    let minGold = Infinity, broke = 0, hungry = 0; let inc: any = {}; let y: any = {};
+    let minGold = Infinity, broke = 0, hungry = 0, riteM = 0; let inc: any = {}; let y: any = {};
     for (let i = 0; i < 600; i++) {
       const nb = s.map.buildings.length;
       if (i % every === 0) { if (env.LAZY) lazy(s, undo); else play(s, undo); }
@@ -37,11 +37,11 @@ it.skipIf(!env.HUMAN)('human founding playthroughs', () => {
       const r = stepMonth(s);
       for (const e of stepThreats(s)) if (e.type === 'over') { const t = e.threat, q = t.result ?? {}; threats.push(`y${Math.ceil(s.month / 12)} ${t.kind}(${t.size}):${q.outcome} def${q.defenders} burned${(q.burned ?? []).length} gold${q.gold} food${q.food} lost${q.lost}`); }
       const t = tierOf(s.people); if (tiers[t] === undefined) tiers[t] = s.month;
-      minGold = Math.min(minGold, s.gold); if (s.gold < 50) broke++; if (r.food.fed < 1) hungry++;
+      minGold = Math.min(minGold, s.gold); if (s.gold < 50) broke++; if (r.food.fed < 1) hungry++; if (s.rite && s.rite.until > s.month) riteM++;
       for (const [k, v] of Object.entries(r.gold)) if (typeof v === 'number') y[k] = (y[k] ?? 0) + v;
       if (i % 12 === 11) {
         const costs = r.gold.upkeep + (r.gold.wages ?? 0) + r.gold.roads;
-        years.push({ y: s.month / 12, people: s.people, gold: s.gold, months: +(s.gold / Math.max(1, costs)).toFixed(1), tithe: s.tithe, mood: s.mood, stores: s.stores, staffing: +r.staffing.toFixed(2), homes: r.homes, lv: r.levels, b: s.map.buildings.filter((b) => !b.ruin).length, ruins: s.map.buildings.filter((b) => b.ruin).length, aether: s.aether ?? 0, wonder: s.map.buildings.find((b) => b.type === 'wonder')?.stage ?? 0, g: y, mood_rows: r.mood });
+        years.push({ y: s.month / 12, people: s.people, gold: s.gold, months: +(s.gold / Math.max(1, costs)).toFixed(1), tithe: s.tithe, mood: s.mood, stores: s.stores, staffing: +r.staffing.toFixed(2), homes: r.homes, lv: r.levels, b: s.map.buildings.filter((b) => !b.ruin).length, ruins: s.map.buildings.filter((b) => b.ruin).length, aether: s.aether ?? 0, felled: s.felled ?? 0, riteM, wonder: s.map.buildings.find((b) => b.type === 'wonder')?.stage ?? 0, g: y, mood_rows: r.mood });
         y = {};
       }
     }

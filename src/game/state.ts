@@ -61,7 +61,7 @@ export interface GameState {
   /** Aether drawn by shrines and ley groves, spent on rites. */
   aether?: number;
   /** The rite that holds now, until a month. */
-  rite?: { kind: RiteKind; until: number } | null;
+  rite?: { kind: RiteKind; until: number; standing?: boolean } | null;
   /** Orcs: the warband that marched out in spring, home again the month after. */
   warband?: { n: number; back: number } | null;
   /** Dwarves: the lost clans have come home to the Throne Hall. */

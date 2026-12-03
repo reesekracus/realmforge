@@ -1,3 +1,4 @@
+import { RULES } from '../src/game/races';
 import { tierOf } from '../src/game/catalog';
 import { fearBand, holdFeast, welcome } from '../src/game/sim';
 import { holdRite } from '../src/game/rites';
@@ -65,7 +66,10 @@ export function play(s: GameState, undo: UndoStep[]) {
   for (const b of s.map.buildings) if (b.ruin && s.gold > rebuildCost(b.type) + 100) rebuild(s, b.x, b.y, undo);
     // A well-run treasury holds one to two years of running costs: ease the tithe above that, raise it below.
   const costs = r.gold.upkeep + (r.gold.wages ?? 0) + r.gold.roads + r.gold.firewood;
-  if (s.gold > Math.max(800, costs * 24) && s.tithe > 0) s.tithe--;
+  // Heeds the Steward's warning that a heavy tithe keeps settlers away, once three months of costs are in hand.
+  const S0 = RULES[s.race ?? 'humans'].settlers, gate = !S0 ? 0 : S0.hamlet !== undefined && s.people < 100 ? S0.hamlet : S0.minMood;
+  if (gate && s.tithe > 8 && s.mood < gate && s.gold >= costs * 3) s.tithe--;
+  else if (s.gold > Math.max(800, costs * 24) && s.tithe > 0) s.tithe--;
   else if (s.gold < Math.max(300, costs * 12) && s.tithe < 14) s.tithe++;
   const winterNeed = r.food.eaten * 1.15;
   const grows = r.food.farms * 30 * r.food.soil * 0.85;
@@ -131,7 +135,8 @@ export function play(s: GameState, undo: UndoStep[]) {
   if (nextW !== null && s.gold > nextW + costs * 12) raiseWonder(s);
   // Rites, a season at a time: bless the harvest in spring, ward the roofs in summer, soften the winter in autumn.
   const mo = s.month % 12;
-  if (mo === 0) holdRite(s, 'harvest'); else if (mo === 3) holdRite(s, 'fire'); else if (mo === 7) holdRite(s, 'winter');
+  if ((globalThis as { process?: { env: Record<string, string> } }).process?.env.STANDING) { if (!s.rite || s.rite.until <= s.month) holdRite(s, 'harvest', true); }
+  else if (mo === 0) holdRite(s, 'harvest'); else if (mo === 3) holdRite(s, 'fire'); else if (mo === 7) holdRite(s, 'winter');
   for (const ml of s.map.buildings.filter((b) => b.type === 'mill' && !b.ruin)) {
     if (s.gold < 160 || s.map.buildings.some((o) => o.type === 'bakery' && Math.max(Math.abs(o.x - ml.x), Math.abs(o.y - ml.y)) <= 2)) continue;
     let done = false;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WONDER_COST, builds } from '../src/game/catalog';
 import { BuildingType } from '../src/game/map';
 import { farmYield } from '../src/game/reach';
-import { AETHER, RITES, holdRite, riteBlock, riteOn } from '../src/game/rites';
+import { AETHER, RITES, holdRite, riteBlock, riteOn, setStanding } from '../src/game/rites';
 import { SHADOW_GOLD, WARGS, fearBand, stepMonth } from '../src/game/sim';
 import { GameState, newGame, nextStageCost, placeBuilding, raiseWonder, undoLast, whyNot, wonderStage, UndoStep } from '../src/game/state';
 import { CHAMPION, WARG_FIGHTERS, defenceAt, leadTime, resolve, stepThreats } from '../src/game/threats';
@@ -104,6 +104,23 @@ describe('aether and rites', () => {
     expect(s.aether).toBe(60 - RITES.harvest.cost);
     expect(holdRite(s, 'fire')).not.toBe('');
     expect(riteOn(s, 'harvest')).toBe(true);
+    for (let k = 0; k < 3; k++) stepMonth(s);
+    expect(riteOn(s, 'harvest')).toBe(false);
+  });
+
+  it('a rite kept up is held again each season, with no gap, until the aether runs out', () => {
+    const { s, c } = land();
+    add(s, 'shrine', c + 2, c); s.aether = 45;
+    expect(holdRite(s, 'fire', true)).toBe('');
+    for (let k = 0; k < 6; k++) { stepMonth(s); expect(riteOn(s, 'fire'), `month ${k}`).toBe(true); }
+    // Held at the start, again after 3 months and again after 6: 3 × 20, with 3 a month from the shrine.
+    expect(s.aether).toBe(45 - 60 + 18);
+    // Too little aether: it lapses and stops being kept up.
+    for (let k = 0; k < 3; k++) stepMonth(s);
+    expect(riteOn(s, 'fire')).toBe(false);
+    expect(s.rite?.standing).toBeFalsy();
+    // Stopped by hand, it simply runs out.
+    s.aether = 100; holdRite(s, 'harvest', true); setStanding(s, false);
     for (let k = 0; k < 3; k++) stepMonth(s);
     expect(riteOn(s, 'harvest')).toBe(false);
   });
