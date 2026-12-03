@@ -415,15 +415,28 @@ export function stepMonth(s: GameState): MonthReport {
   s.people = s.kids + s.elders + a2;
 
   // Orcs: captives taken by raiding parties from the war posts, and escapes when Fear is low.
-  let taken = 0, escaped = 0, revolt: [number, number] | null = null;
+  let taken = 0, escaped = 0, revolt: [number, number] | null = null, rising: [number, number, number, number] | undefined;
   if (orcs) {
     const posts = count('watch') + count('tower');
     // The pens hold one captive for every four orcs, and twenty more for each captive pit. Only a fed horde goes raiding.
-    taken = posts && fed >= 1 && captives < captiveCap(s) ? roundish(s.people * 0.006, 9) : 0;
+    // Raiding parties only bring back what the towers and pits can guard; warbands are not so careful.
+    const space = Math.min(captiveCap(s), captivesHeld(s)) - captives;
+    taken = posts && fed >= 1 && space > 0 ? Math.min(Math.ceil(space), roundish(s.people * 0.006, 9)) : 0;
     // Low Fear lets them slip away; a starving horde stops feeding its pens, and captives die or flee.
     // Terror drives the captives to revolt and break out.
     escaped = roundish(captives * ((spirit0 < inf ? 0.03 : 0) + (spirit0 > ter ? 0.08 : 0) + (fed < 1 ? (1 - fed) * 0.15 : 0)), 10);
     s.captives = Math.max(0, captives + taken - escaped);
+    // Captives the overseers and pits can't hold rise up: a band breaks out, kills some orcs, and fires a pen or hut.
+    const held = captivesHeld(s);
+    const over = s.captives - held;
+    if (s.captives >= 20 && over >= Math.max(10, held * 0.05) && draw(m.seed, s.month, 63) < CAPTIVES.chance) {
+      const freed = Math.min(s.captives, Math.round(over + s.captives * CAPTIVES.breakout)), killed = Math.min(Math.max(0, s.people - s.kids - s.elders), Math.round(freed * 0.1));
+      s.captives -= freed; s.people -= killed; escaped += freed;
+      const pens = m.buildings.filter((b) => !b.ruin && (b.type === 'inn' || b.type === 'cottage'));
+      const b = pens.find((o) => o.type === 'inn') ?? pens[Math.floor(draw(m.seed, s.month, 64) * pens.length)];
+      if (b) b.ruin = true;
+      rising = [b?.x ?? -1, b?.y ?? -1, freed, killed];
+    }
     // Below REVOLT a building is put to the torch.
     if (spirit0 < REVOLT && draw(m.seed, s.month, 11) < 0.5) {
       const list = m.buildings.filter((b) => !b.ruin && b.type !== 'keep' && b.type !== 'wonder');
@@ -439,7 +452,7 @@ export function stepMonth(s: GameState): MonthReport {
     if (s.warband && s.month >= s.warband.back) {
       const n = s.warband.n;
       const loot = Math.round(n * (3 + draw(m.seed, s.month, 40) * 4));
-      const takenW = Math.min(Math.max(0, captiveCap(s) - (s.captives ?? 0)), Math.round(n * 0.5 * draw(m.seed, s.month, 41)));
+      const takenW = Math.min(Math.max(0, captiveRoom(s)), Math.round(n * 0.5 * draw(m.seed, s.month, 41)));
       const lost = Math.min(Math.max(0, s.people - s.kids - s.elders), Math.floor(n * 0.15 * draw(m.seed, s.month, 42)));
       s.gold += loot; s.captives = (s.captives ?? 0) + takenW; s.people -= lost;
       warband = { n, loot, taken: takenW, lost };
@@ -476,7 +489,7 @@ export function stepMonth(s: GameState): MonthReport {
     food: { grown, eaten, fed, farms, soil, millBonus, toolBonus, season: sn, ...(wild || wildYear ? { hunted, fished, fruit, wildYear, ...(wargs ? { wargs } : {}) } : {}), ...(bakeBonus ? { bakeBonus } : {}), ...(mushrooms ? { mushrooms } : {}), ...(tradeHalls ? { bought } : {}) },
     gold: { tithe, fees, upkeep, wages, roads, firewood, net, ...(s.deep ? { mines } : {}), ...(tradeHalls ? { trade } : {}), ...(travellers ? { travellers } : {}), ...(caravans ? { caravans } : {}), ...(tolls ? { tolls } : {}), ...(boats ? { boats } : {}), ...(shadow ? { shadow } : {}), ...(upgrades.cost ? { upgrades: upgrades.cost } : {}) },
     levels: upgrades.levels, grew: upgrades.grew, slipped: upgrades.slipped,
-    people: { births, settlers, deaths, leaving, grownUp, kids: s.kids, adults: a2 - (warband?.lost ?? 0), elders: s.elders, families: Math.max(1, Math.round(s.people / 4.5)), cold, ...(orcs ? { captives: s.captives, taken, escaped, revolt, ...(warband ? { warband } : {}) } : {}), ...(clans ? { clans } : {}), ...(horror ? { horror } : {}) },
+    people: { births, settlers, deaths, leaving, grownUp, kids: s.kids, adults: a2 - (warband?.lost ?? 0) - (rising?.[3] ?? 0), elders: s.elders, families: Math.max(1, Math.round(s.people / 4.5)), cold, ...(orcs ? { captives: s.captives, taken, escaped, revolt, ...(rising ? { rising } : {}), ...(warband ? { warband } : {}) } : {}), ...(clans ? { clans } : {}), ...(horror ? { horror } : {}) },
     reach, mood, demand, aether: drew, ...(tiles.length ? { tiles } : {}),
   };
   s.report = report;
@@ -500,6 +513,17 @@ export function storeCap(s: GameState, eaten: number) {
   const granaries = s.map.buildings.filter((b) => b.type === 'granary' && !b.ruin).length;
   return Math.max(300, eaten * 8) + granaries * GRANARY_HOLDS;
 }
+
+/** Orc captives: each overseer guards `guard` of them and each captive pit `pit`. Past that, each month they may rise up: the unguarded ones break out, with a tenth of the rest. */
+export const CAPTIVES = { guard: 30, pit: 20, chance: 0.25, breakout: 0.1, spill: 1.25 };
+/** Orcs: room for captives dragged home by warbands or from a won fight. They overfill the guards a little, which can start a rising. */
+export const captiveRoom = (s: GameState) => Math.max(0, Math.min(captiveCap(s), captivesHeld(s) * CAPTIVES.spill) - (s.captives ?? 0));
+export function captivesHeld(s: GameState) {
+  const live = s.map.buildings.filter((b) => !b.ruin);
+  return live.filter((b) => b.type === 'watch' || b.type === 'tower').length * CAPTIVES.guard + live.filter((b) => b.type === 'inn').length * CAPTIVES.pit;
+}
+/** Orcs: what summoning the Warlord costs. A bigger horde takes a bigger bribe. */
+export const warlordCost = (s: GameState) => Math.round((WARLORD.cost + s.people * 0.4) / 10) * 10;
 
 /** Orcs: how many captives the pens can hold. */
 export function captiveCap(s: GameState) {

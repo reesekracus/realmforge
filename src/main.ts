@@ -8,7 +8,7 @@ import './ui/forge.css';
 import icons from './ui/icons.svg.html?raw';
 import { BUILD, CATEGORIES, CLEAR_COST, Category, UPGRADE_COST, WONDER_COST, bedsOf, builds, MINE, MUSHROOMS, TIERS, TRADE_FOOD, nextTier, tierOf, tierRank, seamLeft } from './game/catalog';
 import { BuildingType, openDoor, tileAt } from './game/map';
-import { FEAST, HUNT, ORCHARD_BEARS, roadToEdge, WARLORD, feastBlock, fearBand, feastCost, holdFeast, homeNeeds, migrate, stepMonth, TRIBUTE, welcome } from './game/sim';
+import { FEAST, HUNT, ORCHARD_BEARS, roadToEdge, WARLORD, warlordCost, captivesHeld, feastBlock, fearBand, feastCost, holdFeast, homeNeeds, migrate, stepMonth, TRIBUTE, welcome } from './game/sim';
 import { AETHER, RITES, RiteKind, holdRite, riteBlock, riteOn, setStanding } from './game/rites';
 import { FOES, HOUSE_NAMES, INFO, foeName, voice } from './game/peoples';
 import { showRaceSelect, wearColours } from './race';
@@ -731,6 +731,12 @@ function month() {
     play('roar', { rate: 0.6 });
     announce(`Something came up from below the open door. ${hr[2]} miners are gone${hr[0] >= 0 ? `, and the ${D(s.deep!.buildings[tileAt(s.deep!, hr[0], hr[1])!.b].type).name.toLowerCase()} lies wrecked` : ''}. ${countOf(s, 'barracks') ? 'More barracks would keep it at bay.' : tierRank(tierOf(s.people)) >= tierRank('City') ? 'Build a barracks to keep it at bay.' : 'Once we are a City, barracks will keep it at bay.'}`, 'danger');
   }
+  if (r.people.rising) {
+    const [x, y, freed, killed] = r.people.rising;
+    if (x >= 0) land?.refresh([y * s.map.size + x]);
+    play('roar', { rate: 0.9 });
+    announce(`The captives have risen! ${freed} broke out${killed ? `, killing ${killed} orc${killed === 1 ? '' : 's'}` : ''}${x >= 0 ? `, and fired the ${D(s.map.buildings[tileAt(s.map, x, y)!.b].type).name.toLowerCase()}` : ''}. More spike towers or captive pits would hold them.`, 'danger', x >= 0 ? { x, y } : undefined);
+  }
   if (r.people.revolt) {
     const [x, y] = r.people.revolt;
     land?.refresh([y * s.map.size + x]);
@@ -824,7 +830,7 @@ function renderSheet() {
         ${row('Homes', `${fmt(r.homes)} beds`)}
         ${row('Working age', `${fmt(r.workers)} for ${fmt(r.jobs)} jobs`)}
         ${row('Births next month', signed(r.people.births), cls(r.people.births))}
-        ${s.race === 'orcs' ? row('Captives in the pens', fmt(s.captives ?? 0)) + row('Captives taken / escaped', `${signed(r.people.taken ?? 0)} / ${signed(-(r.people.escaped ?? 0))}`) : row('Settlers arriving', signed(r.people.settlers), cls(r.people.settlers))}
+        ${s.race === 'orcs' ? row('Captives in the pens', fmt(s.captives ?? 0)) + row('Guarded by towers and pits', fmt(captivesHeld(s)), (s.captives ?? 0) > captivesHeld(s) ? 'dn' : '') + row('Captives taken / escaped', `${signed(r.people.taken ?? 0)} / ${signed(-(r.people.escaped ?? 0))}`) : row('Settlers arriving', signed(r.people.settlers), cls(r.people.settlers))}
         ${row('Deaths', signed(-r.people.deaths), cls(-r.people.deaths))}
         ${s.warband ? row('Away with the warband', fmt(s.warband.n)) : ''}
         ${row('Children coming of age', fmt(r.people.grownUp))}
@@ -865,7 +871,7 @@ function renderSheet() {
       ${fear ? `<div class="band" aria-label="Fear bands">${['Infighting', 'Obedient', 'Terror'].map((l, i) => `<span class="${i === band ? 'on' : ''}">${l}${i === 0 ? ` &lt;${INFIGHTING}` : i === 2 ? ` &gt;${TERROR}` : ''}</span>`).join('')}</div>` : ''}
       <div class="rows">${r.mood.map(([l, v], i) => row(l, i === 0 ? `${v}` : signed(v), i === 0 ? '' : cls(v))).join('')}
       ${row('Heading towards', `${total}%`, 'tot')}</div>
-      ${fear ? `<button class="btn sec wide" id="warlordBtn"${walking || s.gold < WARLORD.cost ? ' disabled' : ''}>${ico('fear', 'i s')}${walking ? `The Warlord walks the pits until ${SEASONS[Math.floor((s.warlord! % 12) / 3)]}` : `Summon the Warlord · ${WARLORD.cost} gold`}</button>` : ''}
+      ${fear ? `<button class="btn sec wide" id="warlordBtn"${walking || s.gold < warlordCost(s) ? ' disabled' : ''}>${ico('fear', 'i s')}${walking ? `The Warlord walks the pits until ${SEASONS[Math.floor((s.warlord! % 12) / 3)]}` : `Summon the Warlord · ${fmt(warlordCost(s))} gold`}</button>` : ''}
       ${tip(({ humans: 'Below 35% families start to leave. Above 50% settlers arrive.', elves: 'Elves are slow to change their minds. Below 45% they begin to sail West, and never return. Above 55% others come out of the woods (50% while the grove is a hamlet).', dwarves: 'Dwarves remember: ruins and raids weigh twice as long. Below 30% they leave. A full treasury and mood above 50% draw kin from other holds.', orcs: 'Overseers, the Black Tower, skull pikes, the Warlord and tribute up to 12% raise Fear; tribute above 12%, an empty war chest, a lost fight, full bellies and restless captives lower it. Below 30% the orcs brawl and captives escape, below 15% they burn. Above 85% workers flee and captives revolt.' } as Record<Race, string>)[s.race ?? 'humans'])}`;
   } else if (sheet === 'need') {
     const d = r.demand;
@@ -1628,8 +1634,9 @@ function stepNews(r: MonthReport, rite0: RiteKind | null, away0: boolean) {
 }
 /** Orcs: the Warlord walks the pits, and Fear follows him. */
 function summonWarlord() {
-  if (s.gold < WARLORD.cost || (s.warlord ?? -1) > s.month) return;
-  s.gold -= WARLORD.cost; s.warlord = s.month + WARLORD.months;
+  const cost = warlordCost(s);
+  if (s.gold < cost || (s.warlord ?? -1) > s.month) return;
+  s.gold -= cost; s.warlord = s.month + WARLORD.months;
   s.mood = Math.min(100, s.mood + WARLORD.fear);
   play('roar', { rate: 0.8 }); play('wardrum', { delay: 0.3 });
   fc = forecast(); hud(); save(); renderSheet();

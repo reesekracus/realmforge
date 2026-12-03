@@ -83,7 +83,7 @@ export const RULES: Record<Race, RaceRules> = {
     births: 0.07, food: 1.4, settlers: null, leave: { below: 0, rate: 0, always: 0 },
     moodSpeed: 0.7, watch: 3, tower: 6, muster: 40, winterMood: -2, start: { people: 56, kids: 18, elders: 4 }, founders: { people: 8, kids: 3, elders: 0 }, spirit: 'fear',
     // Balance pass (2026-12): bred in the pits and grown in two years; an unpaid or beaten warchief loses his grip.
-    econ: { fee: 0.2, innPer: 25, tithe: [1.5, 3], debt: true, raid: { bandits: 0.12, raiders: 0.25, grief: 8, noWatch: 10 }, garrison: 12, raiders: 75, gold: 1500 },
+    econ: { fee: 0.2, innPer: 25, tithe: [1.5, 3], debt: true, raid: { bandits: 0.12, raiders: 0.25, grief: 8, noWatch: 10 }, garrison: 12, raiders: 12, gold: 1500 },
   },
 };
 

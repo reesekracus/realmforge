@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newGame, placeBuilding, placeRoad, undoLast, whyNot, UndoStep, mapOf } from '../src/game/state';
-import { mineGold, stepMonth, welcome, WARLORD } from '../src/game/sim';
+import { mineGold, stepMonth, welcome, WARLORD, CAPTIVES, captivesHeld, warlordCost } from '../src/game/sim';
 import { openDoor, tileAt } from '../src/game/map';
 import { voice, INFO } from '../src/game/peoples';
 import { def, MINE, SEAM_GOLD, seamLeft } from '../src/game/catalog';
@@ -153,6 +153,25 @@ describe('orc Fear', () => {
     b.warlord = b.month + WARLORD.months;
     stepMonth(a); stepMonth(b);
     expect(b.mood).toBeGreaterThan(a.mood + 8);
+  });
+  it('captives past what the towers and pits can guard rise up and break out', () => {
+    const s = newGame(7, 'orcs'); s.people = 400; s.kids = 80; s.elders = 10; s.mood = 60;
+    const held = captivesHeld(s);
+    s.captives = held + 60;
+    let rose = 0;
+    for (let m = 0; m < 24 && !rose; m++) { const r = stepMonth(s); if (r.people.rising) { rose++; expect(r.people.rising[2]).toBeGreaterThan(10); expect(r.people.rising[3]).toBeGreaterThan(0); } }
+    expect(rose).toBe(1);
+    // A guarded horde never rises.
+    const g = newGame(7, 'orcs'); g.people = 400; g.kids = 80; g.elders = 10; g.mood = 60; g.captives = Math.min(captivesHeld(g), 20);
+    for (let m = 0; m < 24; m++) expect(stepMonth(g).people.rising).toBeUndefined();
+    expect(CAPTIVES.guard).toBeGreaterThan(CAPTIVES.pit);
+  });
+  it('the Warlord asks a bigger price of a bigger horde', () => {
+    const s = newGame(7, 'orcs');
+    s.people = 100; const small = warlordCost(s);
+    s.people = 2000; const big = warlordCost(s);
+    expect(small).toBeGreaterThanOrEqual(WARLORD.cost);
+    expect(big).toBeGreaterThan(small * 3);
   });
 });
 

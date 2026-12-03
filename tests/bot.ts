@@ -1,7 +1,7 @@
 import { RULES } from '../src/game/races';
 import { openDoor, tileAt } from '../src/game/map';
 import { tierOf } from '../src/game/catalog';
-import { fearBand, holdFeast, TRIBUTE, welcome } from '../src/game/sim';
+import { captivesHeld, fearBand, holdFeast, TRIBUTE, welcome } from '../src/game/sim';
 import { holdRite } from '../src/game/rites';
 import { BuildingType } from '../src/game/map';
 import { GameState, demolish, hasWonder, nextStageCost, placeBuilding, placeRoad, raiseWonder, rebuild, rebuildCost, UndoStep, whyNot } from '../src/game/state';
@@ -19,7 +19,7 @@ export function play(s: GameState, undo: UndoStep[]) {
   };
   const build = (t: BuildingType) => {
     // Studies: NODEF=1 plays a town that never raises a Watch, tower, barracks or wall.
-    if ((globalThis as { process?: { env: Record<string, string> } }).process?.env.NODEF && ['watch', 'barracks', 'tower', 'wall'].includes(t)) return false;
+    if ((globalThis as { process?: { env: Record<string, string> } }).process?.env.NODEF && ['watch', 'barracks', 'tower', 'wall', 'warcamp'].includes(t)) return false;
     const p = spot(t);
     if (p) return !!placeBuilding(s, t, p.x, p.y, undo);
     if (s.gold < 60) return false;
@@ -160,6 +160,8 @@ export function play(s: GameState, undo: UndoStep[]) {
     const [low] = fearBand(s);
     if (s.mood < low + 8 && s.gold > 40 && has('pikes') < Math.ceil(s.people / 200)) build('pikes');
     want('kennels', 300, 'Hamlet', 120); want('warcamp', 1500, 'Town', 500);
+    // Captives the towers and pits can't guard will rise up: build pens before they do.
+    if (!(globalThis as { process?: { env: Record<string, string> } }).process?.env.NOPIT && (s.captives ?? 0) > captivesHeld(s) && s.gold > 150) build('inn');
     if (past('City') && !has('shadowforge') && s.gold > 800) build('shadowforge');
   }
   // The Wonder: begun once a City has two years of costs in hand, then raised stage by stage.
