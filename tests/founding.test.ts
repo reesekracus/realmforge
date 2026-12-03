@@ -30,6 +30,7 @@ describe('a new realm starts with its fortress alone', () => {
       expect(s.people).toBe(8);
       expect(bedsOf(s.map.buildings[0])).toBe(8);
       expect(s.gold).toBe(r === 'humans' || r === 'elves' ? 1000 : 1500);
+      expect(s.tithe).toBe(r === 'elves' ? 8 : 10);
       expect(s.stores).toBeGreaterThan(0);
       if (r === 'elves') expect(s.elders).toBe(0);
       if (r === 'dwarves') expect(s.deep).toBeTruthy();
