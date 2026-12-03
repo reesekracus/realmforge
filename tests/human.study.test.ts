@@ -6,6 +6,12 @@ import { newGame, UndoStep, wonderStage } from '../src/game/state';
 import { newThreats, stepThreats } from '../src/game/threats';
 import { tierOf } from '../src/game/catalog';
 import { play } from './bot';
+import { RULES } from '../src/game/races';
+import { TRIBUTE } from '../src/game/sim';
+const env0 = (globalThis as any).process?.env ?? {};
+// Study tweaks: RULE='{"births":0.07,"econ":{...}}' merges into the race's rules; TRIB='{"cap":12,"over":3}' into the orc tribute.
+if (env0.RULE) { const R = RULES[env0.RACE ?? 'humans'], o = JSON.parse(env0.RULE); for (const k in o) R[k] = typeof o[k] === 'object' && !Array.isArray(o[k]) ? { ...R[k], ...o[k] } : o[k]; }
+if (env0.TRIB) Object.assign(TRIBUTE, JSON.parse(env0.TRIB));
 
 import { placeBuilding, whyNot } from '../src/game/state';
 /** A lazy player: homes and farms only, never a service, Watch or anything else. */

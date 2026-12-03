@@ -94,6 +94,13 @@ describe('the dwarves’ Deep', () => {
     expect(s.report!.mood.some(([k]) => k === 'A horror from below')).toBe(true);
   });
 
+  it('orc tribute feeds Fear up to 12%, and the horde grumbles above it', () => {
+    const row = (tithe: number, gold = 1500) => { const s = newGame(3, 'orcs'); s.tithe = tithe; s.gold = gold; return stepMonth(s).mood; };
+    expect(row(12).find(([k]) => k.startsWith('Tribute'))![1]).toBe(6);
+    expect(row(16).find(([k]) => k.startsWith('Tribute'))![1]).toBe(-10);
+    expect(row(12, -100).some(([k]) => k.includes('can’t pay'))).toBe(true);
+  });
+
   it('a seam runs dry after it gives up its gold', () => {
     const s = dwarves(), d = s.deep!;
     const seam = d.buildings.find((o) => o.type === 'ore')!;

@@ -54,6 +54,8 @@ const WONDER_ROW: Record<Race, [string, string]> = {
   orcs: ['The Spire rises', 'The Dread Spire looms over all'],
 };
 
+/** Orcs: each point of tribute above 8% adds `per` Fear, up to `cap`%; each point above that costs `over` Fear. */
+export const TRIBUTE = { per: 1.5, cap: 12, over: 4 };
 /** Orc Fear's bands: below the first they brawl, above the second Terror grips them. The Dread Spire widens the middle. */
 export function fearBand(s: GameState): [number, number] {
   const w = raceOf(s) === 'orcs' ? wonderStage(s) * 5 : 0;
@@ -273,7 +275,7 @@ export function stepMonth(s: GameState): MonthReport {
     mood.push(['Under the warchief’s whip', 40]);
     mood.push([watch ? (reach.safety < 0.75 ? 'Too few overseers' : 'Overseers on every street') : 'No overseers', watch ? Math.round(safe * 20) : -5]);
     if (count('keep')) mood.push(['The warchief’s hall', 10]);
-    mood.push([`Tribute at ${s.tithe}%`, Math.round((s.tithe - 8) * 1.5)]);
+    mood.push([`Tribute at ${s.tithe}%`, Math.round((Math.min(s.tithe, TRIBUTE.cap) - 8) * TRIBUTE.per - Math.max(0, s.tithe - TRIBUTE.cap) * TRIBUTE.over)]);
     if ((s.warlord ?? -1) > s.month) mood.push(['The Warlord walks the pits', WARLORD.fear]);
     // Full bellies make orcs bold; hunger makes them desperate. Either way, Fear slips.
     if (fed < 1) mood.push(['Empty bellies, desperate orcs', -Math.round((1 - fed) * 40)]);
@@ -281,6 +283,10 @@ export function stepMonth(s: GameState): MonthReport {
     if (captives > s.people * 0.25) mood.push(['Restless captives', -Math.min(12, Math.round((captives / Math.max(1, s.people)) * 20))]);
     const won = done.find((t) => t.result!.outcome === 'driven' && s.month - t.strike <= 6);
     if (won) mood.push(['Plunder from a won fight', 8]);
+    // Orcs follow strength: a chief who can't pay or is beaten in a fight loses his grip.
+    if (unpaid) mood.push(['The warchief can’t pay his thugs', -15]);
+    const beaten = R.econ.raid.grief && done.find((t) => t.result!.outcome !== 'driven' && t.kind !== 'wolves' && s.month - t.strike <= 12);
+    if (beaten) mood.push([`Beaten by the ${beaten.kind}`, -R.econ.raid.grief]);
     if (idle / Math.max(1, workers) > 0.25 && workers > 8) mood.push(['Idle hands make trouble', -Math.round((idle / workers) * 16)]);
     if (s.people > homes) mood.push(['Crowded pits', -10]);
     if (greens) mood.push(['Blood in the fighting ring', Math.round(greens * 6)]);
