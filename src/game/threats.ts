@@ -4,6 +4,7 @@ import { inReach } from './reach';
 import { rules } from './races';
 import { riteOn } from './rites';
 import type { GameState } from './state';
+import { captiveRoom } from './sim';
 
 const season = (s: GameState) => Math.floor((s.month % 12) / 3);
 
@@ -460,7 +461,8 @@ function apply(s: GameState, t: Threat) {
   s.people -= r.lost;
   // Orcs drag the beaten home as captives.
   if (s.race === 'orcs' && r.outcome === 'driven' && t.kind !== 'wolves' && t.kind !== 'fire' && t.kind !== 'flood') {
-    r.captives = Math.max(1, Math.round(t.size * 0.1));
+    // Only as many as the guards can (just about) hold; the rest are put to the sword.
+    r.captives = Math.min(Math.floor(captiveRoom(s)), Math.max(1, Math.round(t.size * 0.1)));
     s.captives = (s.captives ?? 0) + r.captives;
   }
 }

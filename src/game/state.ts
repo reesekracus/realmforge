@@ -76,7 +76,7 @@ export interface MonthReport {
   gold: { tithe: number; fees: number; upkeep: number; wages?: number; roads: number; firewood: number; net: number; mines?: number; trade?: number; travellers?: number; upgrades?: number; caravans?: number; tolls?: number; boats?: number; shadow?: number };
   /** Homes at levels 1, 2 and 3, and how many grew or slipped back this month. */
   levels?: [number, number, number]; grew?: number; slipped?: number;
-  people: { births: number; settlers: number; deaths: number; leaving: number; grownUp: number; kids: number; adults: number; elders: number; families: number; cold?: number; captives?: number; taken?: number; escaped?: number; revolt?: [number, number] | null; horror?: [number, number, number]; warband?: { n: number; loot: number; taken: number; lost: number }; clans?: number };
+  people: { births: number; settlers: number; deaths: number; leaving: number; grownUp: number; kids: number; adults: number; elders: number; families: number; cold?: number; captives?: number; taken?: number; escaped?: number; revolt?: [number, number] | null; rising?: [number, number, number, number]; horror?: [number, number, number]; warband?: { n: number; loot: number; taken: number; lost: number }; clans?: number };
   /** Share of homes within reach of a market, the Watch, and a chapel or shrine. */
   reach: { trade: number; safety: number; faith: number };
   mood: [string, number][];
