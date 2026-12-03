@@ -281,7 +281,8 @@ export function stepMonth(s: GameState): MonthReport {
     // A row that still helps says so; the complaint only shows once it hurts.
     const mk = Math.round(tradeCover * 14) - 4;
     mood.push([!markets ? 'No market' : reach.trade >= 0.75 && tradeCap >= 1 ? 'Markets nearby' : mk > 0 ? 'Markets for most homes' : reach.trade < 0.75 ? 'Homes far from a market' : 'Markets are crowded', mk]);
-    const sf = Math.round(safe * 12) - (s.people >= 500 ? R.econ.raid.noWatch : 5);
+    // With no Watch at all, a Town feels it more than a hamlet does.
+    const sf = Math.round(safe * 12) - (!watch && s.people >= 500 ? R.econ.raid.noWatch : 5);
     if (s.people > 60 || watch) mood.push([!watch ? 'No Watch on the streets' : safe >= 1 ? 'Safe streets (the Watch)' : sf > 0 ? 'The Watch on most streets' : reach.safety < 0.75 ? 'Homes beyond the Watch' : 'Too few watchmen', sf]);
     // Below 8% they cheer; above it they grumble, and a race may resent each point more than the last.
     mood.push([`Tithe at ${s.tithe}%`, Math.round((8 - s.tithe) * (race === 'elves' ? 1.5 : R.econ.tithe[s.tithe > 8 ? 1 : 0]))]);
