@@ -435,7 +435,7 @@ export function rebuild(s: GameState, x: number, y: number, undo: UndoStep[]): C
   undo.push(snapshot(s, [y * m.size + x], `Rebuild ${def(s.race, b.type).name}`, cost));
   s.gold -= cost;
   b.ruin = false;
-  return { tiles: [y * m.size + x], label: def(s.race, b.type).name };
+  return { tiles: [y * m.size + x], label: def(s.race, b.type).name, ...(inDeep(s) ? { deep: true } : {}) };
 }
 
 export function undoLast(s: GameState, undo: UndoStep[]): Change | null {
