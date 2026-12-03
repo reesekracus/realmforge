@@ -334,8 +334,10 @@ const GUIDE: Step[] = [
 ];
 let newsTimer = 0;
 let crierAt: { x: number; y: number } | null = null;
+/** The threat the crier is speaking of, if any: a tap opens what fits it. */
+let crierThreat: Threat | null = null;
 function crier(text: string, kind: '' | 'danger' | 'omen' = '', hold = 12000) {
-  crierAt = null;
+  crierAt = null; crierThreat = null;
   const c = $('#crier');
   c.classList.remove('danger', 'omen', 'pulse', 'open', 'guide');
   if (kind) c.classList.add(kind);
@@ -388,10 +390,11 @@ const crierOpen = (on: boolean) => {
 };
 $('#crier').onclick = () => {
   const cb = $('#crier'), line = cb.querySelector('b')!;
-  const guiding = s.guide >= 0 && s.guide < GUIDE.length;
+  // The guide answers the tap only while the crier is showing the guide's own words, not news that came after.
+  const guiding = s.guide >= 0 && s.guide < GUIDE.length && cb.classList.contains('guide');
   if (!guiding && !cb.classList.contains('open') && line.scrollHeight > line.clientHeight + 2) { crierOpen(true); return; }
   crierOpen(false);
-  if (s.guide >= 0 && s.guide < GUIDE.length) {
+  if (guiding) {
     const g = GUIDE[s.guide];
     if (g.tool) {
       const go = () => { tab = g.tab!; openBuild(true); setTool(g.tool!); };
@@ -406,9 +409,12 @@ $('#crier').onclick = () => {
     crier('Tap any building to see what it does.');
     // The Deep's tip waits until the guide is done, if the guide left the player down there.
     if (inDeep(s)) setTimeout(() => tipOnce('deep'), 5000);
-    openStat('gold');
+    // The last word points at a number on top; open that one.
+    openStat(RACE === 'humans' ? 'gold' : 'mood');
     return;
   }
+  // A hard winter is about the granary, not a place on the map.
+  if (crierThreat?.kind === 'winter' && !crierThreat.result) { openStat('food'); return; }
   if (crierReport != null && threats().list.some((t) => t.id === crierReport && t.result)) { openReport(crierReport); return; }
   if (crierAt && inDeep(s)) setLayer('surface');
   if (crierAt && world) {
@@ -1325,6 +1331,7 @@ function onThreats(ev: ThreatEvent[]) {
       if (!sheet && !tool && !cardOpen) openReport(t.id);
     } else {
       announce(e.text, e.type === 'strike' ? 'danger' : 'omen', where(t));
+      crierThreat = t;
       play(threatSound(t.kind, e.type));
       crierReport = null;
       if (e.first) dangerCard(t);
