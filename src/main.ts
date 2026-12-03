@@ -24,7 +24,7 @@ import { RULES, Race, rules } from './game/races';
 import { PathMark, WorldView } from './render/world';
 import { Rectangle } from 'pixi.js';
 import {
-  Clash, SlotMeta, SlotRow, Sync, account, cleanName, fingerprint, allSaves, deleteSave, deviceName, fetchSave, local, localOnly, pack, saveNew, signOut, when,
+  ApiError, Clash, SlotMeta, SlotRow, Sync, account, changeCode, cleanName, fingerprint, allSaves, deleteSave, deviceName, fetchSave, local, localOnly, pack, saveNew, signOut, when,
 } from './cloud';
 import { showLogin } from './login';
 import { creditsHtml } from './ui/credits';
@@ -1139,7 +1139,7 @@ function loginBlock() {
     : `<div class="opt"><span>Playing on this device only<br><span class="hint">A login lets you play ${CITY} on any phone or browser.</span></span>${saves}</div>
       <button class="btn sec wide" id="loginBtn" style="margin-top:8px">${ico('user', 'i s')}Create a login or sign in</button>`}
     <p class="hint" style="margin:8px 0 0" id="syncLine">${syncLine()}</p>
-    ${a ? '<button class="btn ghost wide" id="signOutBtn">Sign out of this device</button>' : ''}</div>`;
+    ${a ? `<div id="codeBox"><button class="btn ghost wide" id="codeBtn">${ico('lock', 'i s')}Change my code</button></div><button class="btn ghost wide" id="signOutBtn">Sign out of this device</button>` : ''}</div>`;
 }
 function wireLogin() {
   const sc = document.getElementById('showCode');
@@ -1152,6 +1152,37 @@ function wireLogin() {
   if (sb) sb.onclick = () => openStat('saves');
   const lb = document.getElementById('loginBtn');
   if (lb) lb.onclick = () => { closeInfo(); void askLogin(true); };
+  const cb = document.getElementById('codeBtn');
+  if (cb) cb.onclick = () => {
+    const box = $('#codeBox');
+    box.innerHTML = `<div class="opt"><span>New 4-digit code<br><span class="hint">Every other device signs in again with it.</span></span><span style="display:flex;gap:4px"><input id="codeNew" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" aria-label="New 4-digit code" style="width:5.5em;text-align:center;font-size:18px;letter-spacing:.2em"><button class="btn sec" id="codeSave">Save</button></span></div><p class="hint" id="codeMsg" style="margin:4px 0 0" role="status"></p>`;
+    const inp = $('#codeNew') as HTMLInputElement, go = $('#codeSave') as HTMLButtonElement, msg = $('#codeMsg');
+    inp.focus();
+    inp.oninput = () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 4); };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') go.click(); };
+    go.onclick = async () => {
+      const code = inp.value;
+      if (!/^\d{4}$/.test(code)) { msg.textContent = 'The code is four digits.'; return; }
+      go.disabled = true;
+      try {
+        await changeCode(code);
+        codeShown = true;
+        msg.textContent = '';
+        const cv = document.getElementById('codeV'); if (cv) cv.textContent = code;
+        const sc2 = document.getElementById('showCode')?.querySelector('span'); if (sc2) sc2.textContent = 'Hide';
+        box.innerHTML = `<p class="hint" style="margin:8px 0 0">Your code is now <b>${code}</b>. Write it down. Other devices will ask for it.</p>`;
+      } catch (x) {
+        go.disabled = false;
+        const b = x instanceof ApiError ? x.body ?? {} : {};
+        const left = b.left === undefined ? '' : b.left === 1 ? ' One try left before the gate is barred.' : ` ${b.left} tries left.`;
+        msg.textContent = b.error === 'taken' ? `That code can't be used with this name. Choose another.${left}`
+          : b.error === 'locked' ? `Too many tries. Wait ${Math.ceil((b.wait ?? 180) / 60)} min and try again.`
+          : b.error === 'wrong' ? 'This device has an old code. Sign out and sign in again first.'
+          : b.error === 'signed-out' ? 'This device was signed out. Sign in again first.'
+          : "Can't reach your archive. Try again online.";
+      }
+    };
+  };
   const so = document.getElementById('signOutBtn');
   if (so) so.onclick = async () => {
     if (!so.dataset.armed) { so.dataset.armed = '1'; so.textContent = 'Tap again to sign out'; return; }

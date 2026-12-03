@@ -71,6 +71,16 @@ const ups = [];
 for (let i = 0; i < 7; i++) ups.push((await call('PUT', `/api/saves/big${i}`, { base: null, meta: { city: 'Big' }, data: big }, token)).status);
 check(ups.slice(0, 6).every((x) => x === 200) && ups[6] === 400, `an archive stops taking saves past 6 MB (${ups.join(' ')})`);
 for (let i = 0; i < 7; i++) await call('DELETE', `/api/saves/big${i}`, null, token);
+// A new code: the old one is asked for, other devices are signed out, and only the new code signs in.
+const cc = `QA ${Math.random().toString(36).slice(2, 8)}`;
+const ccA = (await call('POST', '/api/join', { mode: 'create', name: cc, code: '1234' }, null, `10.78.${Math.floor(Math.random() * 250)}.1`)).body.token;
+const ccB = (await call('POST', '/api/join', { mode: 'signin', name: cc, code: '1234' })).body.token;
+check((await call('POST', '/api/code', { old: '1111', code: '2468' }, ccA)).status === 401, 'changing the code needs the current code');
+check((await call('POST', '/api/code', { old: '1234', code: '2468' }, ccA)).status === 200, 'the code can be changed');
+check((await call('GET', '/api/saves', null, ccB)).status === 401, 'other devices are signed out by the change');
+check((await call('GET', '/api/saves', null, ccA)).status === 200, 'this device stays signed in');
+check((await call('POST', '/api/join', { mode: 'signin', name: cc, code: '1234' })).status === 401, 'the old code no longer signs in');
+check((await call('POST', '/api/join', { mode: 'signin', name: cc, code: '2468' })).status === 200, 'the new code does');
 check((await call('POST', '/api/signout', null, token)).status === 200, 'sign out');
 check((await call('GET', '/api/saves', null, token)).status === 401, 'a signed-out token no longer works');
 check((await fetch(base + '/')).status === 200, 'the game itself still loads');

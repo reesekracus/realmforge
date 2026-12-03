@@ -15,5 +15,11 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "realmforge-saves", "database_id": "173e7329-28d8-42c7-8df4-a2316c1c5527" }
   ],
+  // Preview copies of pull requests use their own empty database, so they never touch real saves.
+  "previews": {
+    "d1_databases": [
+      { "binding": "DB", "database_name": "realmforge-previews", "database_id": "8bdc4b21-e6bb-444b-8737-db2940a7856f" }
+    ]
+  },
   "observability": { "enabled": true }
 }

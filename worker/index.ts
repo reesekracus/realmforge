@@ -5,6 +5,7 @@
  *
  *   POST   /api/join            { mode: 'create' | 'signin', name, code } -> { token, name }
  *   POST   /api/signout
+ *   POST   /api/code            { old, code } -> { ok }: a new code for this login; every other device is signed out
  *   GET    /api/saves           -> { saves: [{ slot, rev, updated, meta }] }
  *   GET    /api/saves/:slot     -> { slot, rev, updated, meta, data }
  *   PUT    /api/saves/:slot     { base, meta, data } -> { rev, updated }, or 409 with the newer copy's meta
@@ -22,6 +23,12 @@ import { LOCK_MAX, TRIES, lockFor, nameKey, validCode, validName } from './rules
 export interface Env {
   ASSETS: { fetch(req: Request): Promise<Response> };
   DB: D1Database;
+  /**
+   * A secret mixed into each stored login, so a copy of the database alone can't reveal anyone's code.
+   * Set once as a Worker secret and never change or remove it: logins stored with it need it to sign in.
+   * Without it, logins are stored the older way; each one moves to the new way at its next sign-in.
+   */
+  PEPPER?: string;
 }
 
 const IP_TRIES = 40, IP_WINDOW = 3600_000;
@@ -30,6 +37,8 @@ const IP_CREATES = 5, DAY = 24 * 3600_000;
 /** A 40-year city packs to about 130 KB (400 KB on browsers that can't compress), so these leave plenty of room. */
 const MAX_SLOTS = 20, MAX_DATA = 1_000_000, MAX_META = 24_000, MAX_TOTAL = 6_000_000;
 const SLOT = /^[a-z0-9][a-z0-9.-]{0,39}$/;
+/** A device left unused this long is signed out. */
+const IDLE = 90 * DAY;
 
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, pair TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created INTEGER NOT NULL)',
@@ -47,6 +56,24 @@ async function sha(text: string) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
+async function hmac(secret: string, text: string) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const d = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+/** How a name and code are stored: with the secret when there is one, and the older way it may still be stored. */
+async function pairsOf(env: Env, key: string, code: string) {
+  const text = `realmforge|${key}|${code}`, old = await sha(text);
+  return { pair: env.PEPPER ? 'p:' + (await hmac(env.PEPPER, text)) : old, old };
+}
+type Player = { id: string; name: string; pair: string };
+/** Finds the login for a name and code, moving it to the stored-with-secret form if it was stored the older way. */
+async function findPlayer(env: Env, p: { pair: string; old: string }): Promise<Player | null> {
+  const r = await env.DB.prepare('SELECT id, name, pair FROM players WHERE pair IN (?, ?)').bind(p.pair, p.old).first<Player>();
+  if (r && r.pair !== p.pair) { await env.DB.prepare('UPDATE players SET pair = ? WHERE id = ?').bind(p.pair, r.id).run(); r.pair = p.pair; }
+  return r;
+}
+
 const randomId = () => [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 type Tries = { fails: number; locks: number; until: number; at: number };
@@ -114,8 +141,8 @@ async function join(req: Request, env: Env, now: number) {
     return fail(423, 'locked', { wait: waitFor(Math.max(l.until, now + 1000)) });
   }
 
-  const pair = await sha(`realmforge|${key}|${body.code}`);
-  const player = await env.DB.prepare('SELECT id, name FROM players WHERE pair = ?').bind(pair).first<{ id: string; name: string }>();
+  const pairs = await pairsOf(env, key, body.code);
+  const player = await findPlayer(env, pairs);
   const wrong = async (status: number, error: string) => {
     const w = await lockIfDue(env, lockKey, now);
     await bump(env, ipKey, now, IP_WINDOW);
@@ -130,7 +157,7 @@ async function join(req: Request, env: Env, now: number) {
     // Making a new login is not a guess, so the try is given back. It never clears the name's earlier wrong tries.
     await returnTry(env, lockKey);
     id = randomId(); name = body.name.normalize('NFKC').trim().replace(/\s+/g, ' ');
-    await env.DB.prepare('INSERT INTO players (id, pair, name, created) VALUES (?, ?, ?, ?)').bind(id, pair, name, now).run();
+    await env.DB.prepare('INSERT INTO players (id, pair, name, created) VALUES (?, ?, ?, ?)').bind(id, pairs.pair, name, now).run();
   } else {
     if (!player) return wrong(401, 'wrong');
     ({ id, name } = player);
@@ -142,18 +169,48 @@ async function join(req: Request, env: Env, now: number) {
   return json({ token, name }, body.mode === 'create' ? 201 : 200);
 }
 
-async function playerOf(req: Request, env: Env): Promise<{ id: string; token: string } | null> {
+async function playerOf(req: Request, env: Env, now: number): Promise<{ id: string; token: string } | null> {
   const m = /^Bearer ([0-9a-f]{48})$/.exec(req.headers.get('authorization') ?? '');
   if (!m) return null;
   const token = await sha(m[1]);
-  const r = await env.DB.prepare('SELECT player FROM sessions WHERE token = ?').bind(token).first<{ player: string }>();
-  return r ? { id: r.player, token } : null;
+  const r = await env.DB.prepare('SELECT player, seen FROM sessions WHERE token = ?').bind(token).first<{ player: string; seen: number }>();
+  if (!r) return null;
+  if (now - r.seen > IDLE) { await env.DB.prepare('DELETE FROM sessions WHERE token = ?').bind(token).run(); return null; }
+  if (now - r.seen > 3600_000) await env.DB.prepare('UPDATE sessions SET seen = ? WHERE token = ?').bind(now, token).run();
+  return { id: r.player, token };
+}
+
+/** A new code for this login. The old code is asked for, and a wrong one counts against the name like any wrong try. */
+async function changeCode(req: Request, env: Env, who: { id: string; token: string }, now: number) {
+  const body = (await req.json().catch(() => null)) as { old?: unknown; code?: unknown } | null;
+  if (!body || !validCode(body.old) || !validCode(body.code)) return fail(400, 'bad-code');
+  const me = await env.DB.prepare('SELECT id, name, pair FROM players WHERE id = ?').bind(who.id).first<Player>();
+  if (!me) return fail(401, 'signed-out');
+  const key = nameKey(me.name), lockKey = 'n:' + (await sha(key));
+  const t0 = await triesOf(env, lockKey, now);
+  if (t0.until > now) return fail(423, 'locked', { wait: Math.ceil((t0.until - now) / 1000) });
+  const t = await claimTry(env, lockKey, now);
+  if (t.until > now || t.fails > TRIES) { const l = await lockIfDue(env, lockKey, now); return fail(423, 'locked', { wait: Math.ceil((Math.max(l.until, now + 1000) - now) / 1000) }); }
+  const wrong = async (status: number, error: string) => {
+    const w = await lockIfDue(env, lockKey, now);
+    return w.until > now ? fail(423, 'locked', { wait: Math.ceil((w.until - now) / 1000) }) : fail(status, error, { left: Math.max(0, TRIES - w.fails) });
+  };
+  const was = await pairsOf(env, key, body.old);
+  if (me.pair !== was.pair && me.pair !== was.old) return wrong(401, 'wrong');
+  const next = await pairsOf(env, key, body.code);
+  if (body.code !== body.old && (await env.DB.prepare('SELECT 1 FROM players WHERE pair IN (?, ?)').bind(next.pair, next.old).first())) return wrong(409, 'taken');
+  await env.DB.prepare('UPDATE players SET pair = ? WHERE id = ?').bind(next.pair, me.id).run();
+  await env.DB.prepare('DELETE FROM tries WHERE key = ?').bind(lockKey).run();
+  // Anyone who knew the old code is shut out: every other device signs in again with the new one.
+  await env.DB.prepare('DELETE FROM sessions WHERE player = ? AND token != ?').bind(me.id, who.token).run();
+  return json({ ok: true });
 }
 
 async function saves(req: Request, env: Env, url: URL, now: number) {
-  const who = await playerOf(req, env);
+  const who = await playerOf(req, env, now);
   if (!who) return fail(401, 'signed-out');
   const p = url.pathname.split('/').filter(Boolean); // api, saves, slot?
+  if (p[1] === 'code' && p.length === 2 && req.method === 'POST') return changeCode(req, env, who, now);
   if (p[1] === 'signout' && req.method === 'POST') {
     await env.DB.prepare('DELETE FROM sessions WHERE token = ?').bind(who.token).run();
     return json({ ok: true });
