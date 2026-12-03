@@ -3,8 +3,11 @@
 const base = (process.env.URL || 'http://127.0.0.1:8787/').replace(/\/$/, '');
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
-const call = async (method, path, body, token) => {
-  const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+// Locally each run plays from its own made-up address, so the daily limit on new logins doesn't trip
+// on reruns (Cloudflare replaces this header with the real address on the live site).
+const ip = `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+const call = async (method, path, body, token, from = ip) => {
+  const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', 'cf-connecting-ip': from, ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, body: await r.json().catch(() => null) };
 };
 const name = `QA ${Math.random().toString(36).slice(2, 8)}`;
@@ -37,7 +40,37 @@ check(wrong[4].status === 423 && wrong[4].body.wait > 100, `five wrong tries loc
 check((await call('POST', '/api/join', { mode: 'signin', name, code: '1234' })).status === 423, 'even the right code waits out the lock');
 check((await call('GET', '/api/saves', null, token)).status === 200, 'a device already signed in keeps playing');
 
+check((await call('PUT', '/api/saves/evil', { base: null, meta: { city: '<svg onload=alert(1)>' }, data: 'x' }, token)).status === 400, 'a save whose details carry markup is refused');
 check((await call('DELETE', '/api/saves/auto', null, token)).status === 200, 'a save can be deleted');
+
+// Making a new login under a name never clears that name's wrong tries.
+const other = `QA ${Math.random().toString(36).slice(2, 8)}`;
+await call('POST', '/api/join', { mode: 'create', name: other, code: '4321' });
+for (let i = 0; i < 4; i++) await call('POST', '/api/join', { mode: 'signin', name: other, code: String(9100 + i) });
+const fresh = await call('POST', '/api/join', { mode: 'create', name: other, code: '0007' });
+check(fresh.status === 201, 'a new login with a free code is still made');
+const after = await call('POST', '/api/join', { mode: 'signin', name: other, code: '9105' });
+check(after.status === 423, 'and the next wrong try still locks the name (no reset by making a login)');
+
+// A burst of guesses sent at once gets no more than five codes checked.
+const burst = `QA ${Math.random().toString(36).slice(2, 8)}`;
+await call('POST', '/api/join', { mode: 'create', name: burst, code: '8888' });
+const many = await Promise.all(Array.from({ length: 40 }, (_, i) => call('POST', '/api/join', { mode: 'signin', name: burst, code: String(8000 + i) }, null, `10.9.${i}.1`)));
+const checked = many.filter((r) => r.status !== 423).length;
+check(checked <= 5, `40 guesses at once: ${checked} checked, the rest refused`);
+
+// One address can make only a few new logins a day.
+const maker = `10.200.${Math.floor(Math.random() * 250)}.7`;
+const made6 = [];
+for (let i = 0; i < 6; i++) made6.push((await call('POST', '/api/join', { mode: 'create', name: `QA ${Math.random().toString(36).slice(2, 8)}`, code: '1111' }, null, maker)).status);
+check(made6.slice(0, 5).every((x) => x === 201) && made6[5] === 429, `the sixth new login in a day from one address is refused (${made6.join(' ')})`);
+
+// Each login's archive has a size limit.
+const big = 'x'.repeat(990_000);
+const ups = [];
+for (let i = 0; i < 7; i++) ups.push((await call('PUT', `/api/saves/big${i}`, { base: null, meta: { city: 'Big' }, data: big }, token)).status);
+check(ups.slice(0, 6).every((x) => x === 200) && ups[6] === 400, `an archive stops taking saves past 6 MB (${ups.join(' ')})`);
+for (let i = 0; i < 7; i++) await call('DELETE', `/api/saves/big${i}`, null, token);
 check((await call('POST', '/api/signout', null, token)).status === 200, 'sign out');
 check((await call('GET', '/api/saves', null, token)).status === 401, 'a signed-out token no longer works');
 check((await fetch(base + '/')).status === 200, 'the game itself still loads');

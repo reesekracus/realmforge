@@ -7,7 +7,7 @@
  * Other saves (named slots, or a city kept apart after a clash) are cached on this device too,
  * so they can be loaded offline; any made offline are uploaded once the connection is back.
  */
-import type { Race } from './game/races';
+import { RACES, Race } from './game/races';
 
 /* ---------- login ---------- */
 const ACC = 'realmforge.account';
@@ -23,6 +23,35 @@ export const setAccount = (a: Account | null) => store.set(ACC, a);
 export const localOnly = () => !!store.get<boolean>(LOCAL_ONLY);
 export const setLocalOnly = (on: boolean) => store.set(LOCAL_ONLY, on || null);
 
+/* ---------- what may be shown from a save ---------- */
+/**
+ * A city's name and a save's details travel between devices and end up in the page, so they are
+ * cleaned wherever they come in: no markup characters in names, numbers that are numbers, and a
+ * thumbnail that is only ever a picture the game painted itself.
+ */
+export const cleanName = (t: unknown, max = 40) => (typeof t === 'string' ? t : '').replace(/[<>"`\u0000-\u001f]/g, '').slice(0, max);
+export const safeThumb = (t: unknown) => (typeof t === 'string' && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(t) ? t : undefined);
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+export function cleanMeta(raw: unknown): SlotMeta {
+  const m = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const out: SlotMeta = {
+    city: cleanName(m.city), race: (RACES as unknown[]).includes(m.race) ? (m.race as Race) : 'humans',
+    season: num(m.season) ?? 0, year: num(m.year) ?? 1, people: num(m.people) ?? 0, tier: cleanName(m.tier), device: cleanName(m.device) || 'another device', saved: num(m.saved) ?? 0,
+  };
+  if (typeof m.label === 'string') out.label = cleanName(m.label, 80);
+  const thumb = safeThumb(m.thumb); if (thumb) out.thumb = thumb;
+  for (const k of ['gold', 'mood', 'wonder', 'seed'] as const) { const v = num(m[k]); if (v !== undefined) out[k] = v; }
+  return out;
+}
+/** Cleans every save's details in an answer from the save service. */
+function cleanAnswer<T>(j: T): T {
+  if (!j || typeof j !== 'object') return j;
+  const o = j as { saves?: { meta?: unknown }[]; meta?: unknown };
+  if (Array.isArray(o.saves)) for (const r of o.saves) if (r && typeof r === 'object') r.meta = cleanMeta(r.meta);
+  if ('meta' in o) o.meta = cleanMeta(o.meta);
+  return j;
+}
+
 export class ApiError extends Error {
   constructor(public status: number, public body: { error?: string; left?: number; wait?: number; rev?: number; updated?: number; meta?: SlotMeta } | null) {
     super(body?.error ?? (status ? `HTTP ${status}` : 'offline'));
@@ -36,7 +65,7 @@ export async function api<T>(method: string, path: string, body?: unknown, opt: 
       headers: { 'content-type': 'application/json', ...(a ? { authorization: `Bearer ${a.token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const j = await r.json().catch(() => null);
+    const j = cleanAnswer(await r.json().catch(() => null) as ApiError["body"]);
     if (!r.ok || !j) throw new ApiError(r.ok ? 0 : r.status, j);
     return j as T;
   } catch (e) {
@@ -113,7 +142,7 @@ const INDEX = 'realmforge.slots.v1', DATA = 'realmforge.slotdata.';
 type Cached = Omit<SlotRow, 'slot'>;
 const index = () => store.get<Record<string, Cached>>(INDEX) ?? {};
 export const local = {
-  list(): SlotRow[] { return Object.entries(index()).map(([slot, r]) => ({ slot, ...r, local: true })); },
+  list(): SlotRow[] { return Object.entries(index()).map(([slot, r]) => ({ slot, ...r, meta: cleanMeta(r.meta), local: true })); },
   put(slot: string, row: Cached, data?: string) {
     if (data !== undefined && !store.set(DATA + slot, data)) {
       // Storage is full: make room by dropping cached copies already safe in the cloud.

@@ -1,0 +1,10 @@
+# Browser security headers for the game's files (Cloudflare reads this file; it is not served).
+# Scripts come only from this site. 'unsafe-eval' is kept because the PixiJS renderer builds its
+# shader code at run time; inline scripts and event handlers stay blocked. Inline styles are allowed
+# because the game sets colours and sizes on its elements directly.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
