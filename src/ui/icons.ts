@@ -10,7 +10,7 @@ export const ico = (n: string, c = 'i') => (PAINTED.has(n) ? img(n, c) : `<svg c
 export function paintIcons(root: ParentNode = document) {
   root.querySelectorAll<SVGUseElement>('svg.i > use').forEach((u) => {
     const svg = u.parentElement as unknown as SVGSVGElement, n = (u.getAttribute('href') ?? '').replace('#i-', '');
-    if (!PAINTED.has(n) || svg.closest('.dock')) return;
+    if (!PAINTED.has(n) || svg.closest('.dock, .ibtn')) return;
     svg.insertAdjacentHTML('beforebegin', img(n, svg.getAttribute('class') ?? 'i'));
     svg.remove();
   });
