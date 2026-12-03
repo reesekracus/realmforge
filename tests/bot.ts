@@ -16,6 +16,8 @@ export function play(s: GameState, undo: UndoStep[]) {
     return null;
   };
   const build = (t: BuildingType) => {
+    // Studies: NODEF=1 plays a town that never raises a Watch, tower, barracks or wall.
+    if ((globalThis as { process?: { env: Record<string, string> } }).process?.env.NODEF && ['watch', 'barracks', 'tower', 'wall'].includes(t)) return false;
     const p = spot(t);
     if (p) return !!placeBuilding(s, t, p.x, p.y, undo);
     if (s.gold < 60) return false;

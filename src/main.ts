@@ -687,6 +687,8 @@ function month() {
   const gold0 = s.gold;
   const tier0 = tierOf(s.people), sn0 = season(s), fear0 = s.mood, rite0 = s.rite && s.rite.until > s.month ? s.rite.kind : null, away0 = !!s.warband;
   const r = stepMonth(s);
+  // A new month: last month's building can no longer be taken back, only pulled down.
+  undo.length = 0;
   fc = forecast();
   const tier1 = tierOf(s.people), sn1 = season(s);
   if (tierRank(tier1) > tierRank(tier0)) {
@@ -695,7 +697,7 @@ function month() {
     announce(`${CITY} is now a ${tier1}!${opened.length ? ' New to build: ' + opened.join(', ') + '.' : ''}`, 'omen');
     ceremony({ race: RACE, kicker: `${CITY} is now a`, title: tier1, line: opened.length ? `New to build: ${opened.join(', ')}` : undefined });
   } else if (r.food.fed < 1) announce('People are going hungry. Build farmsteads, or a mill on the river.', 'danger');
-  else if (s.gold < 0) announce('The treasury is empty. Raise the tithe or build market stalls.', 'danger');
+  else if (s.gold < 0) announce(rules(s).econ.debt ? 'The treasury is empty and wages go unpaid. Folk are angry: raise the tithe, or pull down what costs most.' : 'The treasury is empty. Raise the tithe or build market stalls.', 'danger');
   else if (s.gold < 150 && !(s.tips ?? []).includes('gold')) tipOnce('gold');
   else if (s.map.buildings.some((b) => (b.lvl ?? 1) > 1) && !(s.tips ?? []).includes('upgrade')) tipOnce('upgrade');
   else if (sn1 !== sn0 && sn1 === 3) {
@@ -797,7 +799,7 @@ function renderSheet() {
       <div class="rows" id="goldRows">${goldRows(r)}</div>
       <div><div class="slab"><span>Tithe</span><b id="titheV">${s.tithe}%</b></div>
       <input type="range" id="titheR" min="0" max="20" step="1" value="${s.tithe}" aria-label="Tithe rate"></div>
-      <p class="hint" style="margin:0">People accept a tithe up to 8%. Above that their mood falls; below it they cheer.</p>`;
+      <p class="hint" style="margin:0">People accept a tithe up to 8%. Above that their mood falls${rules(s).econ.tithe[1] > rules(s).econ.tithe[0] ? ', faster with every point' : ''}; below it they cheer.${rules(s).econ.debt ? ' Fall into debt and wages go unpaid: mood drops 15, settlers stop coming and families start to leave.' : ''}</p>`;
   } else if (sheet === 'people') {
     const nt = nextTier(s.people), t = tierOf(s.people);
     const lo = TIERS.find(([n]) => n === t)![1];

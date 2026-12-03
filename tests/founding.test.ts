@@ -24,12 +24,12 @@ describe('a new realm starts with its fortress alone', () => {
     }
   });
 
-  it('founds with eight who all live in the fortress, 1,500 gold and stored food', () => {
+  it('founds with eight who all live in the fortress, the race’s starting gold and stored food', () => {
     for (const r of RACES) {
       const s = newGame(7, r, 'founding');
       expect(s.people).toBe(8);
       expect(bedsOf(s.map.buildings[0])).toBe(8);
-      expect(s.gold).toBe(1500);
+      expect(s.gold).toBe(r === 'humans' ? 1000 : 1500);
       expect(s.stores).toBeGreaterThan(0);
       if (r === 'elves') expect(s.elders).toBe(0);
       if (r === 'dwarves') expect(s.deep).toBeTruthy();
@@ -43,7 +43,7 @@ describe('a new realm starts with its fortress alone', () => {
       for (let i = 0; i < 12; i++) stepMonth(s);
       expect(s.people, r).toBeGreaterThanOrEqual(7);
       expect(s.stores, r).toBeGreaterThan(0);
-      expect(s.gold, r).toBeGreaterThan(1000);
+      expect(s.gold, r).toBeGreaterThan(r === 'humans' ? 900 : 1000);
     }
   });
 });

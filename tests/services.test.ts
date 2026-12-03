@@ -88,7 +88,7 @@ describe('the services', () => {
 
   it('travellers pay at the inn, but not at the orcs’ pits', () => {
     const h = town('humans', 600); add(h.s, 'inn', h.c + 1, h.c);
-    expect(stepMonth(h.s).gold.travellers).toBe(20);
+    expect(stepMonth(h.s).gold.travellers).toBe(12); // 300 townsfolk of custom, 1 gold for every 25
     const o = town('orcs', 600); add(o.s, 'inn', o.c + 1, o.c);
     expect(stepMonth(o.s).gold.travellers).toBeUndefined();
   });

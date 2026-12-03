@@ -74,8 +74,8 @@ export const BUILD: Record<BuildingType | 'road', BuildDef> = {
   barracks: { name: 'Barracks', cost: 300, cat: 'defense', desc: 'A standing garrison', tier: 'City', jobs: 6, upkeep: 12, does: 'A garrison of 12 meets every raid, anywhere in the town.' },
   wall: { name: 'Walls and gate', cost: 3, cat: 'defense', desc: 'Drag to raise a wall', tier: 'Town', drawn: true, does: 'Drag to raise a wall, like a road; where it crosses a road it becomes a gate. Raiders must break through, so defenders count half again as many behind it. Every 20 tiles cost 1 gold a month.' },
   gate: { name: 'Gate', cost: 3, cat: 'defense', desc: 'A gate in the wall', auto: true, does: 'A gate where the wall crosses a road. Townsfolk pass; raiders must break it.' },
-  tollbridge: { name: 'Toll bridge', cost: 120, cat: 'markets', desc: 'Tolls from every crossing', tier: 'Village', jobs: 1, upkeep: 1, only: 'humans', does: 'Stands beside a bridge. Tolls pay 1 gold a month for every 25 people, for up to three toll bridges.' },
-  harbour: { name: 'River harbour', cost: 260, cat: 'markets', desc: 'Boats from down the river', tier: 'Town', jobs: 3, upkeep: 3, bank: true, only: 'humans', does: 'Boats bring 4 gold a month for each market, up to 10 markets for each harbour, and bands of newcomers ask to settle more often. Must stand on the riverbank.' },
+  tollbridge: { name: 'Toll bridge', cost: 120, cat: 'markets', desc: 'Tolls from every crossing', tier: 'Village', jobs: 1, upkeep: 1, only: 'humans', does: 'Stands beside a bridge. Tolls pay 1 gold a month for every 50 people, for up to three toll bridges.' },
+  harbour: { name: 'River harbour', cost: 260, cat: 'markets', desc: 'Boats from down the river', tier: 'Town', jobs: 3, upkeep: 3, bank: true, only: 'humans', does: 'Boats bring 3 gold a month for each market, up to 10 markets for each harbour, and bands of newcomers ask to settle more often. Must stand on the riverbank.' },
   guildhall: { name: 'Guildhall', cost: 320, cat: 'workshops', desc: 'Masters and their guilds', tier: 'Town', jobs: 3, upkeep: 4, only: 'humans', does: 'Smithies and mills within 10 tiles help the farms 15% more, and top-level homes within 10 tiles pay 10% more tithe.' },
   tourney: { name: 'Tourney field', cost: 240, cat: 'village', desc: 'Jousts, banners and crowds', tier: 'Town', jobs: 2, upkeep: 3, only: 'humans', does: 'Lifts the mood of homes within 10 tiles, and the Watch fights 25% harder. Each summer’s tourney draws settlers to a happy town.' },
   treeloft: { name: 'Tree-loft', cost: 50, cat: 'homes', desc: 'A home in a living tree', homes: 5, only: 'elves', does: 'A home built into a standing tree, so no tree is felled. Houses 5. Must stand in the forest, beside a road.' },
@@ -99,11 +99,16 @@ export const BUILD: Record<BuildingType | 'road', BuildDef> = {
   sdoor: { name: 'The Sealed Door', cost: 0, cat: 'deep', deep: true, found: true, desc: '', does: 'Carved with runes older than the hold: “Let what sleeps below stay sleeping.”' },
 };
 
+/** Buildings a race may raise from the founding, before the rank that opens them for others. */
+const FROM_START: Partial<Record<Race, BuildingType[]>> = { humans: ['watch'] };
+
 /** A building as a race knows it: its own name and telling, and any rule of its own. */
 export function def(race: Race | undefined, type: BuildingType | 'road', deep = false): BuildDef {
   if (type === 'road' && deep) return { ...BUILD.road, name: 'Tunnel', cost: 8, desc: 'Dig through the rock', does: 'Digs a gallery. Every hall and shaft needs a tunnel beside it, and each tunnel lights the rock within 2 tiles.' };
   const n = race ? NAMES[race][type] : undefined;
-  return n ? { ...BUILD[type], ...n } : BUILD[type];
+  const d = n ? { ...BUILD[type], ...n } : BUILD[type];
+  // Some races may build a thing from the founding on: Men raise a Watch before their first fire.
+  return race && FROM_START[race]?.includes(type as BuildingType) ? { ...d, tier: undefined } : d;
 }
 
 export const BUILDABLE = (Object.keys(BUILD) as (BuildingType | 'road')[]).filter((k) => k !== 'keep' && !BUILD[k].found && !BUILD[k].auto);

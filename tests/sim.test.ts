@@ -30,14 +30,19 @@ describe('placing', () => {
     expect(JSON.stringify(s)).toBe(before);
   });
 
-  it('undo after months pass gives back only what the action cost', () => {
+  it('undo only takes back this month’s actions: later the town has moved on', () => {
     const s = newGame(); const undo: UndoStep[] = [];
     const p = spot(s, 'cottage');
     placeBuilding(s, 'cottage', p.x, p.y, undo);
+    const home = s.map.buildings.find((b) => b.type === 'cottage' && b.x !== p.x)!;
     for (let i = 0; i < 3; i++) stepMonth(s);
+    home.ruin = true; // a fire since
     const gold = s.gold;
-    undoLast(s, undo);
-    expect(s.gold).toBe(gold + 40);
+    expect(undoLast(s, undo)).toBeNull();
+    expect(s.gold).toBe(gold);
+    expect(tileAt(s.map, p.x, p.y)!.b).toBeGreaterThanOrEqual(0);
+    expect(home.ruin).toBe(true);
+    expect(undo.length).toBe(0);
   });
 
   it('lays a road path as one undo step and skips water', () => {

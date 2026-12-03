@@ -64,7 +64,9 @@ type Named = { name: string; desc?: string; does?: string; bank?: boolean; deep?
 
 /** Each race's own buildings. What they do is the same idea; the names and the telling are theirs. */
 export const NAMES: Record<Race, Partial<Record<BuildingType | 'road', Named>>> = {
-  humans: {},
+  humans: {
+    barracks: { name: 'Barracks', does: 'A garrison of 8 meets every raid, anywhere in the town.' },
+  },
   elves: {
     wonder: { name: 'The Starbloom Tree', desc: 'A Wonder, grown in three stages', does: 'Each stage adds a tenth to births and wakes the forest across the land. In full bloom, the realm’s mood never falls below 50.' },
     cottage: { name: 'Leaf-house', desc: 'A home in the boughs', does: 'Home for a household of up to 6, high among the leaves.' },
