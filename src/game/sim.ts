@@ -218,7 +218,7 @@ export function stepMonth(s: GameState): MonthReport {
   const firewood = sn === 3 ? Math.ceil(homesList.length / 8) * (hard ? 3 : 1) : 0;
   // The Deep Throne Hall: each stage adds 15% to the mines.
   // Each seam gives up its gold until it runs dry.
-  const mines = s.deep ? Math.round(mineGold(s.deep, staffing) * staffing * (1 + 0.15 * ws)) : 0;
+  const mines = s.deep ? Math.round(mineGold(s.deep, staffing * (1 + 0.15 * ws)) * staffing * (1 + 0.15 * ws)) : 0;
   const trade = bought * TRADE_PRICE;
   // Travellers pay for beds and ale at the inns. Orcs' pits take captives, not guests.
   const inns = count('inn');
