@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { newGame, placeBuilding, placeRoad, undoLast, whyNot, UndoStep, mapOf } from '../src/game/state';
-import { stepMonth, welcome, WARLORD } from '../src/game/sim';
+import { mineGold, stepMonth, welcome, WARLORD } from '../src/game/sim';
 import { openDoor, tileAt } from '../src/game/map';
 import { voice, INFO } from '../src/game/peoples';
-import { def } from '../src/game/catalog';
+import { def, MINE, SEAM_GOLD, seamLeft } from '../src/game/catalog';
 import { fertility } from '../src/game/reach';
 import { RACES } from '../src/game/races';
 
@@ -76,6 +76,20 @@ describe('the dwarves’ Deep', () => {
     const r = stepMonth(s);
     expect(r.gold.mines).toBeGreaterThan(10);
     expect(whyNot(s, 'mshaft', spot!.x + 1, spot!.y)).toBe('Only in the Deep');
+  });
+
+  it('a seam runs dry after it gives up its gold', () => {
+    const s = dwarves(), d = s.deep!;
+    const seam = d.buildings.find((o) => o.type === 'ore')!;
+    const free = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: seam.x + dx, y: seam.y + dy })).find((p) => { const t = tileAt(d, p.x, p.y); return t && t.b < 0; })!;
+    const t = tileAt(d, free.x, free.y)!;
+    t.b = d.buildings.length; d.buildings.push({ type: 'mshaft', x: free.x, y: free.y });
+    expect(seamLeft(seam)).toBe(SEAM_GOLD.ore);
+    expect(mineGold(d, 1)).toBe(MINE.ore);
+    expect(seamLeft(seam)).toBe(SEAM_GOLD.ore - MINE.ore);
+    seam.left = 5;
+    expect(mineGold(d, 1)).toBe(5);
+    expect(mineGold(d, 1)).toBe(0);
   });
 
   it('mushroom halls feed the hold even in winter', () => {

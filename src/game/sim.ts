@@ -1,4 +1,4 @@
-import { BUILD, LEVEL_TITHE, MINE, MUSHROOMS, TRADE_FOOD, TRADE_PRICE, UPGRADE_COST, bedsOf, tierOf, tierRank } from './catalog';
+import { BUILD, LEVEL_TITHE, MINE, MUSHROOMS, seamLeft, TRADE_FOOD, TRADE_PRICE, UPGRADE_COST, bedsOf, tierOf, tierRank } from './catalog';
 import { coverage, farmYield, inReach } from './reach';
 import { GameState, MonthReport, season, wonderStage } from './state';
 import { AETHER, renewRite, riteOn } from './rites';
@@ -217,7 +217,8 @@ export function stepMonth(s: GameState): MonthReport {
   const roads = Math.round(roadTiles / 25) + Math.ceil(walls / 20);
   const firewood = sn === 3 ? Math.ceil(homesList.length / 8) * (hard ? 3 : 1) : 0;
   // The Deep Throne Hall: each stage adds 15% to the mines.
-  const mines = s.deep ? Math.round(mineGold(s.deep) * staffing * (1 + 0.15 * ws)) : 0;
+  // Each seam gives up its gold until it runs dry.
+  const mines = s.deep ? Math.round(mineGold(s.deep, staffing * (1 + 0.15 * ws)) * staffing * (1 + 0.15 * ws)) : 0;
   const trade = bought * TRADE_PRICE;
   // Travellers pay for beds and ale at the inns. Orcs' pits take captives, not guests.
   const inns = count('inn');
@@ -336,7 +337,7 @@ export function stepMonth(s: GameState): MonthReport {
       mood.push([forges ? 'Forges at work' : 'No forge burning', forges ? Math.min(8, Math.round(forges * 4 * staffing)) : -4]);
       // A hoard vault in the Deep: the gold cheers them more.
       const vault = deepB.some((b) => b.type === 'vault');
-      if (s.gold > 0) mood.push([vault ? 'The hoard in the vault' : 'Gold in the treasury', Math.min(vault ? 12 : 8, Math.floor(s.gold / 250))]);
+      if (s.gold > 0) mood.push([vault ? 'The hoard in the vault' : 'Gold in the treasury', Math.min(vault ? 6 : 4, Math.floor(s.gold / 500))]);
       // A grudge hall: grudges fade twice as fast, and every raid beaten off is a grudge settled.
       const hall = count('grudge') > 0;
       const grudge = done.find((t) => t.result!.outcome !== 'driven' && s.month - t.strike <= (hall ? 12 : 24));
@@ -537,14 +538,19 @@ export function holdFeast(s: GameState) {
   return true;
 }
 
-/** Gold from every mine shaft working a seam, fully staffed. */
-export function mineGold(d: GameMap) {
+/** Gold a month from every mine shaft working a seam, fully staffed. With `dig` (the staffing), the seams give it up. */
+export function mineGold(d: GameMap, dig = 0) {
   let gold = 0;
   for (const b of d.buildings) {
     if (b.type !== 'mshaft') continue;
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const t = tileAt(d, b.x + dx, b.y + dy), o = t && t.b >= 0 ? d.buildings[t.b] : null;
-      if (o && (o.type === 'ore' || o.type === 'gems')) { gold += MINE[o.type]; break; }
+      if (o && (o.type === 'ore' || o.type === 'gems')) {
+        const g = Math.min(MINE[o.type], seamLeft(o));
+        gold += g;
+        if (dig) o.left = Math.max(0, seamLeft(o) - Math.round(g * dig));
+        break;
+      }
     }
   }
   return gold;

@@ -178,12 +178,13 @@ describe('race buildings', () => {
     expect(defenceAt(s, c, c).fighters - before).toBe(WARG_FIGHTERS);
   });
 
-  it('a hoard vault keeps raiders from the gold', () => {
+  it('a hoard vault keeps half the gold from raiders', () => {
     const { s, c } = land('dwarves', 1200);
     const t = { id: 1, kind: 'bandits' as const, omen: 0, strike: 0, span: 1, x: c, y: c, from: { x: 0, y: c }, size: 40, stage: 'strike' as const };
-    expect(resolve(s, t).gold).toBeGreaterThan(0);
+    const all = resolve(s, t).gold;
+    expect(all).toBeGreaterThan(0);
     s.deep!.buildings.push({ type: 'vault', x: 5, y: 5 });
-    expect(resolve(s, t).gold).toBe(0);
+    expect(resolve(s, t).gold).toBe(Math.round(all / 2));
   });
 
   it('war camps send a warband in spring that comes home with loot', () => {

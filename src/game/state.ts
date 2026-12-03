@@ -95,7 +95,7 @@ export function newGame(seed = 7, race: Race = 'humans', start: Start = 'hamlet'
   const keep = map.buildings.find((b) => b.type === 'keep')!;
   const st = start === 'founding' ? RULES[race].founders : RULES[race].start;
   return {
-    version: 1, map, gold: start === 'founding' ? RULES[race].econ.gold : 1000, people: st.people, kids: st.kids, elders: st.elders, stores: 260, mood: 70, tithe: race === 'elves' ? 8 : 10, // elves start at their 8% line, so the grove isn't sour from day one
+    version: 1, map, gold: start === 'founding' ? RULES[race].econ.gold : 1000, people: st.people, kids: st.kids, elders: st.elders, stores: 260, mood: 70, tithe: race === 'elves' || race === 'dwarves' ? 8 : 10, // elves and dwarves start at their 8% line, so the grove isn't sour from day one
     month: 0, speed: 1, paused: false, guide: 0, report: null, threats: newThreats(),
     race, city: INFO[race].city, ...(race === 'orcs' ? { captives: 0 } : {}), felled: 0,
     ...(race === 'dwarves' ? { deep: generateDeep(seed, map.size, keep) } : {}),

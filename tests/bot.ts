@@ -1,4 +1,5 @@
 import { RULES } from '../src/game/races';
+import { openDoor, tileAt } from '../src/game/map';
 import { tierOf } from '../src/game/catalog';
 import { fearBand, holdFeast, welcome } from '../src/game/sim';
 import { holdRite } from '../src/game/rites';
@@ -63,6 +64,26 @@ export function play(s: GameState, undo: UndoStep[]) {
       return false;
     } finally { s.layer = 'surface'; }
   };
+  const mine = () => {
+    const d = s.deep!; s.layer = 'deep';
+    try {
+      const N = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      const seams = d.buildings.filter((b) => (b.type === 'ore' || b.type === 'gems') && !N.some(([dx, dy]) => { const t = tileAt(d, b.x + dx, b.y + dy); return t && t.b >= 0 && d.buildings[t.b].type === 'mshaft'; }));
+      for (const b of seams) for (const [dx, dy] of N) if (!whyNot(s, 'mshaft', b.x + dx, b.y + dy)) { placeBuilding(s, 'mshaft', b.x + dx, b.y + dy, undo); return; }
+      // Dig towards the nearest spot beside an unworked seam: a search through open rock from every tunnel.
+      const n = d.size, free = (k: number) => { const t = d.tiles[k]; return !!t && t.g === 'rock' && t.b < 0 && !t.seal; };
+      const goal = new Set<number>();
+      for (const b of seams) for (const [dx, dy] of N) { const k = (b.y + dy) * n + b.x + dx; if (free(k)) goal.add(k); }
+      const prev = new Map<number, number>(), q: number[] = [];
+      d.tiles.forEach((t, k) => { if (t.g === 'road') { prev.set(k, -1); q.push(k); } });
+      let hit = -1;
+      for (let h = 0; h < q.length && hit < 0; h++) { const k = q[h], x = k % n, y = (k / n) | 0; for (const [dx, dy] of N) { const j = (y + dy) * n + x + dx; if (x + dx < 1 || y + dy < 1 || x + dx >= n - 1 || y + dy >= n - 1 || prev.has(j) || !free(j)) continue; prev.set(j, k); if (goal.has(j)) { hit = j; break; } q.push(j); } }
+      if (hit < 0) return;
+      const path: number[] = [];
+      for (let k = prev.get(hit)!; k >= 0 && d.tiles[k].g !== 'road'; k = prev.get(k)!) path.unshift(k);
+      if (path.length) placeRoad(s, path.slice(0, 6).map((k) => ({ x: k % n, y: (k / n) | 0 })), undo);
+    } finally { s.layer = 'surface'; }
+  };
   for (const b of s.map.buildings) if (b.ruin && s.gold > rebuildCost(b.type) + 100) rebuild(s, b.x, b.y, undo);
     // A well-run treasury holds one to two years of running costs: ease the tithe above that, raise it below.
   const costs = r.gold.upkeep + (r.gold.wages ?? 0) + r.gold.roads + r.gold.firewood;
@@ -99,6 +120,8 @@ export function play(s: GameState, undo: UndoStep[]) {
   const tier = tierOf(s.people), past = (t: string) => ['Hamlet', 'Village', 'Town', 'City', 'Free City'].indexOf(tier) >= ['Hamlet', 'Village', 'Town', 'City', 'Free City'].indexOf(t);
   const want = (t: BuildingType, per: number, from: string, spare: number) => { if (past(from) && has(t) < Math.ceil(s.people / per) && s.gold > spare) build(t); };
   want('green', 250, 'Hamlet', 80);
+  // A shrine (or rune stone) for the rites, once a Village; elves draw aether from ley groves.
+  if (s.race !== 'elves' && s.race !== 'orcs') want('shrine', 1500, 'Village', 300);
   want('granary', 500, 'Village', 200);
   want('healer', 400, 'Village', 200);
   want('inn', 400, 'Village', 220);
@@ -122,6 +145,10 @@ export function play(s: GameState, undo: UndoStep[]) {
       if (done) break;
     }
     if (past('Town') && !s.deep?.buildings.some((b) => b.type === 'vault') && s.gold > 600) deep('vault');
+    // MINER=1: works the Deep as a keen dwarf would: a shaft beside every seam it can reach, digging towards the next.
+    if ((globalThis as { process?: { env: Record<string, string> } }).process?.env.MINER && s.deep && s.gold > 600 && r.workers - r.jobs >= 4) mine();
+    // DOOR=1: a Town opens the Sealed Door for the rich seams behind it.
+    if ((globalThis as { process?: { env: Record<string, string> } }).process?.env.DOOR && past('Town') && s.deep && s.deep.opened === undefined) openDoor(s.deep, s.month);
   }
   if (s.race === 'orcs') {
     const [low] = fearBand(s);

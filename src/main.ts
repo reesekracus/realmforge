@@ -6,7 +6,7 @@ import '@fontsource/cormorant-garamond/500-italic.css';
 import './ui/style.css';
 import './ui/forge.css';
 import icons from './ui/icons.svg.html?raw';
-import { BUILD, CATEGORIES, CLEAR_COST, Category, UPGRADE_COST, WONDER_COST, bedsOf, builds, MINE, MUSHROOMS, TIERS, TRADE_FOOD, nextTier, tierOf, tierRank } from './game/catalog';
+import { BUILD, CATEGORIES, CLEAR_COST, Category, UPGRADE_COST, WONDER_COST, bedsOf, builds, MINE, MUSHROOMS, TIERS, TRADE_FOOD, nextTier, tierOf, tierRank, seamLeft } from './game/catalog';
 import { BuildingType, openDoor, tileAt } from './game/map';
 import { FEAST, HUNT, ORCHARD_BEARS, roadToEdge, WARLORD, feastBlock, fearBand, feastCost, holdFeast, homeNeeds, migrate, stepMonth, welcome } from './game/sim';
 import { AETHER, RITES, RiteKind, holdRite, riteBlock, riteOn, setStanding } from './game/rites';
@@ -683,8 +683,9 @@ requestAnimationFrame(frame);
 
 /** The treasury chip in view: the HUD's, or the build menu's when the menu covers the HUD. */
 const goldChip = () => $<HTMLElement>('[data-stat=gold]');
+const drySeams = () => s.deep ? s.deep.buildings.filter((b) => (b.type === 'ore' || b.type === 'gems') && seamLeft(b) <= 0).length : 0;
 function month() {
-  const gold0 = s.gold;
+  const gold0 = s.gold, dry0 = drySeams();
   const tier0 = tierOf(s.people), sn0 = season(s), fear0 = s.mood, rite0 = s.rite && s.rite.until > s.month ? s.rite.kind : null, away0 = !!s.warband;
   const r = stepMonth(s);
   // A new month: last month's building can no longer be taken back, only pulled down.
@@ -719,6 +720,7 @@ function month() {
   }
   if (s.offer && s.offer.until - s.month === 3) newcomers();
   stepNews(r, rite0, away0);
+  if (drySeams() > dry0) announce('A seam in the Deep has run dry. The miners need a fresh one: dig on.', 'danger');
   if (r.people.revolt) {
     const [x, y] = r.people.revolt;
     land?.refresh([y * s.map.size + x]);
@@ -928,8 +930,9 @@ function renderSheet() {
       const b = m.buildings[t.b], d = D(b.type), seam = b.type !== 'sdoor';
       const worked = seam && m.buildings.some((o) => o.type === 'mshaft' && Math.abs(o.x - b.x) + Math.abs(o.y - b.y) === 1);
       title = d.name;
-      body = `<div class="story"><img src="${art(b.type)}" alt=""><div><p class="fam" style="margin:0 0 4px">${seam ? (worked ? 'A mine shaft is working it.' : 'Waiting for a mine shaft.') : 'Shut fast. Cold air seeps under it.'}</p><p class="hint" style="margin:0">${d.does}</p></div></div>
-        ${seam ? (worked ? '' : `<p class="hint" style="margin:0">Dig a tunnel beside it, then build a Mine shaft next to the seam: ${b.type === 'gems' ? MINE.gems : MINE.ore} gold a month.</p>`)
+      const left = seam ? seamLeft(b) : 0;
+      body = `<div class="story"><img src="${art(b.type)}" alt=""><div><p class="fam" style="margin:0 0 4px">${seam ? (left <= 0 ? 'Worked out. Nothing is left in it.' : worked ? `A mine shaft is working it. About ${fmt(left)} gold is left.` : `Waiting for a mine shaft. About ${fmt(left)} gold lies in it.`) : 'Shut fast. Cold air seeps under it.'}</p><p class="hint" style="margin:0">${d.does}</p></div></div>
+        ${seam ? (worked || left <= 0 ? '' : `<p class="hint" style="margin:0">Dig a tunnel beside it, then build a Mine shaft next to the seam: ${b.type === 'gems' ? MINE.gems : MINE.ore} gold a month until it runs dry.</p>`)
         : `<div class="lines"><p>The oldest runes in the hold. Beyond it lie the richest seams any dwarf has dreamed of.</p><p>The elders say it was shut for a reason.</p></div>
           <div class="btnrow"><button class="btn sec" id="doorBtn">${ico('lock', 'i s')}Open the Sealed Door</button></div>`}`;
     } else if (t.b >= 0 && m.buildings[t.b].ruin) {
@@ -950,7 +953,7 @@ function renderSheet() {
         ${workNote(b)}
         <div class="lines">${st.lines.map((l) => `<p>${l}</p>`).join('')}</div>
         <dl class="kv">
-          ${b.type === 'mshaft' ? `<dt>Mines</dt><dd>${(() => { const sm = m.buildings.find((o) => (o.type === 'ore' || o.type === 'gems') && Math.abs(o.x - b.x) + Math.abs(o.y - b.y) === 1); return sm ? `${D(sm.type).name.toLowerCase()}, ${MINE[sm.type as 'ore' | 'gems']} gold a month` : 'nothing: no seam beside it'; })()}</dd>` : ''}
+          ${b.type === 'mshaft' ? `<dt>Mines</dt><dd>${(() => { const sm = m.buildings.find((o) => (o.type === 'ore' || o.type === 'gems') && Math.abs(o.x - b.x) + Math.abs(o.y - b.y) === 1); return !sm ? 'nothing: no seam beside it' : seamLeft(sm) <= 0 ? 'nothing: the seam is worked out' : `${D(sm.type).name.toLowerCase()}, ${Math.min(MINE[sm.type as 'ore' | 'gems'], seamLeft(sm))} gold a month, about ${fmt(seamLeft(sm))} left`; })()}</dd>` : ''}
           ${d.homes ? `<dt>Houses</dt><dd>${d.homes} people</dd>` : ''}
           ${d.jobs ? `<dt>Workers</dt><dd>${d.jobs} needed, ${pct(r.staffing)} staffed</dd>` : ''}
           <dt>Upkeep</dt><dd>${d.upkeep ? `${d.upkeep} gold a month` : 'none'}</dd>
@@ -1285,9 +1288,11 @@ function council(r: MonthReport): [string, string, string, string?][] {
   const rows = r.mood.slice(1).sort((a, b) => a[1] - b[1]);
   const worst = rows[0], best = rows[rows.length - 1];
   if (s.deep) {
+    const seams = s.deep.buildings.filter((b) => b.type === 'ore' || b.type === 'gems'), dry = seams.filter((b) => seamLeft(b) <= 0).length;
+    const dryLine = dry ? ` ${dry} seam${dry > 1 ? 's have' : ' has'} run dry: dig on to fresh seams${s.deep.opened === undefined ? ', or think on the Sealed Door' : ''}.` : '';
     const shafts = s.deep.buildings.filter((b) => b.type === 'mshaft').length, halls = s.deep.buildings.filter((b) => b.type === 'mhall').length;
     out.push(['pick', 'The Delve-master', !shafts ? 'The Deep is waiting. Dig a tunnel to the gold seam beside the stair and sink a mine shaft beside it.'
-      : `${shafts} shaft${shafts > 1 ? 's' : ''} bring up ${fmt(r.gold.mines ?? 0)} gold a month, and ${halls} mushroom hall${halls === 1 ? '' : 's'} grow ${fmt(r.food.mushrooms ?? 0)} glowcaps.${s.deep.opened === undefined ? ' The Sealed Door stays shut, as it should.' : ' Something stirs below the open door.'}`]);
+      : `${shafts} shaft${shafts > 1 ? 's' : ''} bring up ${fmt(r.gold.mines ?? 0)} gold a month, and ${halls} mushroom hall${halls === 1 ? '' : 's'} grow ${fmt(r.food.mushrooms ?? 0)} glowcaps.${dryLine}${s.deep.opened === undefined ? (dry ? '' : ' The Sealed Door stays shut, as it should.') : ' Something stirs below the open door.'}`]);
   }
   const shrines = countOf(s, 'shrine') + countOf(s, 'leygrove');
   if (shrines) {

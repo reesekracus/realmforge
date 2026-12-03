@@ -44,6 +44,8 @@ export interface Building {
   y: number;
   /** Burned by fire or raiders: stands as a ruin, doing nothing, until rebuilt or cleared. */
   ruin?: boolean;
+  /** Seams only: gold still in the rock (unset: untouched, a full seam). */
+  left?: number;
   /** Homes only: level 2 or 3, grown in place once the services they need are in reach. */
   lvl?: 2 | 3;
   /** The month it was built (orchards bear from their third year). */

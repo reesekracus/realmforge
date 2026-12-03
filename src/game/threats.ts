@@ -419,8 +419,9 @@ export function resolve(s: GameState, t: Threat): ThreatResult {
     const vault = live(s.map).some((b) => b.type === 'vault') || !!s.deep?.buildings.some((b) => b.type === 'vault' && !b.ruin);
     // They carry off what they can find, and a share of the treasury itself: the closer the defence came, the less.
     const share = t.kind === 'raiders' ? rules(s).econ.raid.raiders : t.kind === 'bandits' ? rules(s).econ.raid.bandits : 0;
-    r.gold = vault ? 0 : Math.min(Math.max(0, s.gold), Math.round(t.size * loot * miss + Math.max(0, s.gold) * share * miss));
-    if (vault) r.helped.push('The hoard vault: not a coin was taken');
+    // A hoard vault keeps half of it safe.
+    r.gold = Math.round((vault ? 0.5 : 1) * Math.min(Math.max(0, s.gold), Math.round(t.size * loot * miss + Math.max(0, s.gold) * share * miss)));
+    if (vault) r.helped.push('The hoard vault: half the gold was kept safe');
     r.food = Math.min(s.stores, Math.round(t.size * eat * miss * (granary(m) ? 0.5 : 1)));
     if (r.food && granary(m)) r.helped.push('The granary’s doors held');
     r.wounded = Math.round(t.size * 0.2);
