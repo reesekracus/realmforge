@@ -109,7 +109,7 @@ export class WorldView {
     const { host } = this.o;
     await this.app.init({
       resizeTo: host,
-      backgroundColor: 0x141a10,
+      backgroundColor: this.o.paint === 'deep' ? 0x08070a : 0x5f6b60,
       antialias: false,
       autoDensity: true,
       resolution: pixelRatio(),
@@ -160,6 +160,37 @@ export class WorldView {
   }
 
   invalidate() { this.dirty = true; }
+
+  /**
+   * Mist where the land ends: a soft haze thickens over the last few tiles and hides the hard edge
+   * of the map. Painted once, small, and stretched, since it is all blur. In the Deep it is darkness.
+   */
+  private addMist() {
+    const n = this.map.size, K = 8, pad = 6 * TW;
+    const minX = isoX(0, n) - pad, maxX = isoX(n, 0) + pad, minY = -pad, maxY = isoY(n, n) + pad;
+    const cv = document.createElement('canvas');
+    cv.width = Math.ceil((maxX - minX) / K); cv.height = Math.ceil((maxY - minY) / K);
+    const g = cv.getContext('2d');
+    if (!g) return;
+    const deep = this.o.paint === 'deep';
+    g.fillStyle = deep ? 'rgb(8,7,10)' : 'rgb(95,107,96)';
+    g.fillRect(0, 0, cv.width, cv.height);
+    // Cut the land out of the haze, inset by a few tiles and blurred, so the mist fades in at the edge.
+    const inset = 3.2, P = (x: number, y: number) => [(isoX(x, y) - minX) / K, (isoY(x, y) - minY) / K] as const;
+    // Rings of cut-out, each a little further in, build a smooth fade without canvas filters.
+    g.globalCompositeOperation = 'destination-out';
+    for (let k = 0; k <= 26; k++) {
+      g.globalAlpha = k === 26 ? 1 : 0.1;
+      const d = -0.5 + (inset + 0.5) * (k / 26);
+      g.beginPath();
+      const c = [P(d, d), P(n - d, d), P(n - d, n - d), P(d, n - d)];
+      g.moveTo(...c[0]); for (const p of c.slice(1)) g.lineTo(...p); g.closePath();
+      g.fill();
+    }
+    const sp = new Sprite({ texture: Texture.from(cv), x: minX, y: minY, width: maxX - minX, height: maxY - minY, alpha: 1, eventMode: 'none' });
+    sp.zIndex = 1e9;
+    this.world.addChildAt(sp, this.world.getChildIndex(this.life.air));
+  }
 
   /** The building just placed at x, y falls the last stretch and settles with a puff of dust. */
   dropAt(x: number, y: number) {
@@ -273,6 +304,7 @@ export class WorldView {
     this.syncLifeTrees();
     this.syncBuildings();
     this.life.setWater(map.tiles.flatMap((t, i) => (t.g === 'water' ? [[isoX(i % map.size, (i / map.size) | 0), isoY(i % map.size, (i / map.size) | 0)] as [number, number]] : [])));
+    this.addMist();
     this.ready = true;
     this.life.setWinter(this.season === 3 && this.o.paint !== 'deep', this.app.screen.width, this.app.screen.height);
     this.dirty = true;
