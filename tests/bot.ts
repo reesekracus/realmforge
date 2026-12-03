@@ -85,6 +85,7 @@ export function play(s: GameState, undo: UndoStep[]) {
     } finally { s.layer = 'surface'; }
   };
   for (const b of s.map.buildings) if (b.ruin && s.gold > rebuildCost(b.type) + 100) rebuild(s, b.x, b.y, undo);
+  if (s.deep) { s.layer = 'deep'; try { for (const b of s.deep.buildings) if (b.ruin && s.gold > rebuildCost(b.type) + 100) rebuild(s, b.x, b.y, undo); } finally { s.layer = 'surface'; } }
     // A well-run treasury holds one to two years of running costs: ease the tithe above that, raise it below.
   const costs = r.gold.upkeep + (r.gold.wages ?? 0) + r.gold.roads + r.gold.firewood;
   // Heeds the Steward's warning that a heavy tithe keeps settlers away, once three months of costs are in hand.
@@ -134,6 +135,8 @@ export function play(s: GameState, undo: UndoStep[]) {
   want('quarry', 800, 'Town', 300);
   want('post', 400, 'Town', 400);
   if (s.race !== 'orcs') want('barracks', 1500, 'City', 600);
+  // The Delve-master's advice once the Sealed Door is open: a barracks keeps the deep at bay.
+  if (s.deep?.opened !== undefined && !has('barracks') && s.gold > 700) build('barracks');
   // Each race's own buildings.
   if (s.race === 'humans') { want('tollbridge', 2000, 'Village', 250); want('guildhall', 1000, 'Town', 500); want('tourney', 1500, 'Town', 450); want('harbour', 2000, 'Town', 500); }
   if (s.race === 'elves') { want('wardens', 2000, 'Village', 250); want('leygrove', 1000, 'Town', 350); want('quay', 3000, 'Town', 500); }

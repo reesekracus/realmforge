@@ -8,7 +8,7 @@ import { frameCap, pixelRatio, prefs } from '../prefs';
 import { FOLK, FolkKind, RAID, Walkers } from './walkers';
 import type { Threat } from '../game/threats';
 import { seasonTrees } from './seasonart';
-import { builds } from '../game/catalog';
+import { builds, seamLeft } from '../game/catalog';
 import type { Race } from '../game/races';
 
 const ART = 'art/';
@@ -487,8 +487,11 @@ export class WorldView {
       const key = `${b.x},${b.y}`;
       if (this.drops.has(key)) { this.dropping = this.dropping.filter((d) => d.key !== key); this.dropping.push({ key, sp, sh, y: sp.y, sx: sp.scale.x, sy: sp.scale.y }); }
       if (this.season === 3) sp.tint = 0xe4ebf3;
+      // A worked-out seam: dark, cold rock.
+      const dry = (b.type === 'ore' || b.type === 'gems') && seamLeft(b) <= 0;
+      if (dry) sp.tint = 0x3c3936;
       this.buildingSprites.push(sh, sp);
-      if (!b.ruin && (b.type !== 'mill' || this.millHollow)) life.push({ type: b.type, sprite: sp });
+      if (!b.ruin && !dry && (b.type !== 'mill' || this.millHollow)) life.push({ type: b.type, sprite: sp });
     }
     this.life.setBuildings(life);
     this.fireKey = '';

@@ -15,7 +15,7 @@ import { showRaceSelect, wearColours } from './race';
 import { REACH, coverage, fertility, inReach } from './game/reach';
 import { storyFor } from './game/stories';
 import {
-  Change, GameState, MonthReport, SEASONS, Tool, UndoStep, costAt, defOf, demolish, inDeep, mapOf, newGame, placeBuilding, placeRoad, placeWall, countOf,
+  Change, GameState, MonthReport, SEASONS, Tool, UndoStep, costAt, defOf, demolish, inDeep, mapOf, newGame, placeBuilding, placeRoad, placeWall, countOf, wonderStage,
   rebuild, rebuildCost, refund, roadPath, BRIDGE_COST, bridgesOn, season, undoLast, whyNot, year, hasWonder, nextStageCost, raiseWonder, wonderOf,
 } from './game/state';
 import { DANGER, LEVELS, RAIDS, Threat, ThreatEvent, ThreatKind, ThreatLevel, defenceAt, reportOf, sideOf, stepThreats } from './game/threats';
@@ -720,7 +720,16 @@ function month() {
   }
   if (s.offer && s.offer.until - s.month === 3) newcomers();
   stepNews(r, rite0, away0);
-  if (drySeams() > dry0) announce('A seam in the Deep has run dry. The miners need a fresh one: dig on.', 'danger');
+  if (drySeams() > dry0) {
+    announce('A seam in the Deep has run dry. The miners need a fresh one: dig on.', 'danger');
+    deepView?.refresh(s.deep!.buildings.filter((b) => (b.type === 'ore' || b.type === 'gems') && seamLeft(b) <= 0).map((b) => b.y * s.deep!.size + b.x));
+  }
+  const hr = r.people.horror;
+  if (hr) {
+    if (hr[0] >= 0) deepView?.refresh([hr[1] * s.deep!.size + hr[0]]);
+    play('roar', { rate: 0.6 });
+    announce(`Something came up from below the open door. ${hr[2]} miners are gone${hr[0] >= 0 ? `, and the ${D(s.deep!.buildings[tileAt(s.deep!, hr[0], hr[1])!.b].type).name.toLowerCase()} lies wrecked` : ''}. ${countOf(s, 'barracks') ? 'More barracks would keep it at bay.' : tierRank(tierOf(s.people)) >= tierRank('City') ? 'Build a barracks to keep it at bay.' : 'Once we are a City, barracks will keep it at bay.'}`, 'danger');
+  }
   if (r.people.revolt) {
     const [x, y] = r.people.revolt;
     land?.refresh([y * s.map.size + x]);
@@ -931,14 +940,14 @@ function renderSheet() {
       const worked = seam && m.buildings.some((o) => o.type === 'mshaft' && Math.abs(o.x - b.x) + Math.abs(o.y - b.y) === 1);
       title = d.name;
       const left = seam ? seamLeft(b) : 0;
-      body = `<div class="story"><img src="${art(b.type)}" alt=""><div><p class="fam" style="margin:0 0 4px">${seam ? (left <= 0 ? 'Worked out. Nothing is left in it.' : worked ? `A mine shaft is working it. About ${fmt(left)} gold is left.` : `Waiting for a mine shaft. About ${fmt(left)} gold lies in it.`) : 'Shut fast. Cold air seeps under it.'}</p><p class="hint" style="margin:0">${d.does}</p></div></div>
+      body = `<div class="story"><img src="${art(b.type)}" alt=""${seam && left <= 0 ? ' style="filter:grayscale(.85) brightness(.55)"' : ''}><div><p class="fam" style="margin:0 0 4px">${seam ? (left <= 0 ? 'Worked out. Nothing is left in it.' : worked ? `A mine shaft is working it. About ${fmt(left)} gold is left.` : `Waiting for a mine shaft. About ${fmt(left)} gold lies in it${b.rich ? ', the richest in the mountain' : ''}.`) : 'Shut fast. Cold air seeps under it.'}</p><p class="hint" style="margin:0">${d.does}</p></div></div>
         ${seam ? (worked || left <= 0 ? '' : `<p class="hint" style="margin:0">Dig a tunnel beside it, then build a Mine shaft next to the seam: ${b.type === 'gems' ? MINE.gems : MINE.ore} gold a month until it runs dry.</p>`)
-        : `<div class="lines"><p>The oldest runes in the hold. Beyond it lie the richest seams any dwarf has dreamed of.</p><p>The elders say it was shut for a reason.</p></div>
+        : `<div class="lines"><p>The oldest runes in the hold. Beyond it lie the richest seams any dwarf has dreamed of: twice the gold of any seam this side.</p><p>The elders say it was shut for a reason. Once it opens, things will come up from below to wreck shafts and take miners, until the Throne Hall is finished. Each barracks (from City) halves how often.</p></div>
           <div class="btnrow"><button class="btn sec" id="doorBtn">${ico('lock', 'i s')}Open the Sealed Door</button></div>`}`;
     } else if (t.b >= 0 && m.buildings[t.b].ruin) {
       const b = m.buildings[t.b], d = D(b.type), st = storyFor(s, b), cost = rebuildCost(b.type);
       title = d.homes && st.title !== d.name ? `Ruins of ${st.title.replace(/^The /, 'the ')}’s home` : `Ruins of the ${d.name.toLowerCase()}`;
-      body = `<div class="story"><img class="ruinimg" src="art/${RACE}_ruin.webp" alt=""><div><p class="fam" style="margin:0 0 4px">Burned, and standing empty.</p><p class="hint" style="margin:0">A ruin houses no one and does no work. Rebuilding costs half the price of new.</p></div></div>
+      body = `<div class="story"><img class="ruinimg" src="art/${RACE}_ruin.webp" alt=""><div><p class="fam" style="margin:0 0 4px">${inDeep(s) ? 'Wrecked by what came up from below.' : 'Burned, and standing empty.'}</p><p class="hint" style="margin:0">A ruin houses no one and does no work. Rebuilding costs half the price of new.</p></div></div>
         <div class="btnrow"><button class="btn pri" id="rebuildBtn"${s.gold < cost ? ' disabled' : ''}>Rebuild · ${cost} gold</button><button class="btn sec" id="demoBtn">Clear ruins</button></div>`;
     } else if (t.b >= 0) {
       const b = m.buildings[t.b], st = storyFor(s, b), lvl = b.lvl ?? 1;
@@ -1005,6 +1014,8 @@ function renderSheet() {
   if (ra && typeof sheet === 'object' && 'report' in sheet) {
     const th = threats().list.find((t) => sheet && typeof sheet === 'object' && 'report' in sheet && t.id === sheet.report);
     ra.onclick = () => {
+      // Raids burn the surface: rebuild there, whichever level is in view.
+      if (inDeep(s)) setLayer('surface');
       const done: number[] = [];
       for (const [x, y] of th?.result?.burned ?? []) { const ch = rebuild(s, x, y, undo); if (ch) done.push(...ch.tiles); }
       if (done.length) changed({ tiles: done, label: 'Rebuilt' }, `${done.length} rebuilt`); else toast('Not enough gold to rebuild');
@@ -1290,9 +1301,9 @@ function council(r: MonthReport): [string, string, string, string?][] {
   if (s.deep) {
     const seams = s.deep.buildings.filter((b) => b.type === 'ore' || b.type === 'gems'), dry = seams.filter((b) => seamLeft(b) <= 0).length;
     const dryLine = dry ? ` ${dry} seam${dry > 1 ? 's have' : ' has'} run dry: dig on to fresh seams${s.deep.opened === undefined ? ', or think on the Sealed Door' : ''}.` : '';
-    const shafts = s.deep.buildings.filter((b) => b.type === 'mshaft').length, halls = s.deep.buildings.filter((b) => b.type === 'mhall').length;
+    const shafts = s.deep.buildings.filter((b) => b.type === 'mshaft' && !b.ruin).length, halls = s.deep.buildings.filter((b) => b.type === 'mhall' && !b.ruin).length;
     out.push(['pick', 'The Delve-master', !shafts ? 'The Deep is waiting. Dig a tunnel to the gold seam beside the stair and sink a mine shaft beside it.'
-      : `${shafts} shaft${shafts > 1 ? 's' : ''} bring up ${fmt(r.gold.mines ?? 0)} gold a month, and ${halls} mushroom hall${halls === 1 ? '' : 's'} grow ${fmt(r.food.mushrooms ?? 0)} glowcaps.${dryLine}${s.deep.opened === undefined ? (dry ? '' : ' The Sealed Door stays shut, as it should.') : ' Something stirs below the open door.'}`]);
+      : `${shafts} shaft${shafts > 1 ? 's' : ''} bring up ${fmt(r.gold.mines ?? 0)} gold a month, and ${halls} mushroom hall${halls === 1 ? '' : 's'} grow ${fmt(r.food.mushrooms ?? 0)} glowcaps.${dryLine}${s.deep.opened === undefined ? (dry ? '' : ' The Sealed Door stays shut, as it should.') : (wonderStage(s) >= 3 ? ' The Throne Hall stands, and the deep is quiet.' : ` Something stirs below the open door${countOf(s, 'barracks') ? '' : tierRank(tierOf(s.people)) >= tierRank('City') ? ': a barracks would keep it at bay' : ': barracks, once we are a City, will keep it at bay'}.`)}`]);
   }
   const shrines = countOf(s, 'shrine') + countOf(s, 'leygrove');
   if (shrines) {
@@ -1720,7 +1731,7 @@ document.addEventListener('click', (e) => {
 
 // For automated tests and screenshots.
 (window as unknown as { realmforge: unknown }).realmforge = {
-  get world() { return world; }, state: s, undo, month, setTool, build, whyNot: (t: Tool, x: number, y: number) => whyNot(s, t, x, y),
+  get world() { return world; }, get deepView() { return deepView; }, state: s, undo, month, setTool, build, whyNot: (t: Tool, x: number, y: number) => whyNot(s, t, x, y),
   setLayer, summonWarlord, newcomers, changed, openBuilding, renderCards, audio: audioState,
   guide: () => ({ step: s.guide, of: GUIDE.length, tool: GUIDE[s.guide]?.tool ?? null, tips: s.tips ?? [] }), advanceGuide,
   /** Homes an overlay marks as left out (for screenshots of the pattern). */
