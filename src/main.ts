@@ -337,7 +337,7 @@ let crierAt: { x: number; y: number } | null = null;
 function crier(text: string, kind: '' | 'danger' | 'omen' = '', hold = 12000) {
   crierAt = null;
   const c = $('#crier');
-  c.classList.remove('danger', 'omen', 'pulse');
+  c.classList.remove('danger', 'omen', 'pulse', 'open', 'guide');
   if (kind) c.classList.add(kind);
   c.querySelector('b')!.textContent = V(text);
   clearTimeout(newsTimer);
@@ -370,13 +370,25 @@ function showGuide() {
   if (s.guide < 0) return;
   crier(GUIDE[s.guide].text);
   $('#crier').classList.toggle('pulse', s.guide < GUIDE.length - 1);
+  $('#crier').classList.add('guide');
 }
 function advanceGuide(did: Tool) {
   if (s.guide < 0 || GUIDE[s.guide].tool !== did) return;
   s.guide++;
   showGuide();
 }
+/** On phones the crier shows one line; a first tap on cut-off news opens the whole of it, the next tap acts on it. */
+let crierShut = 0;
+const crierOpen = (on: boolean) => {
+  $('#crier').classList.toggle('open', on);
+  clearTimeout(crierShut);
+  if (on) crierShut = window.setTimeout(() => crierOpen(false), 12000);
+};
 $('#crier').onclick = () => {
+  const cb = $('#crier'), line = cb.querySelector('b')!;
+  const guiding = s.guide >= 0 && s.guide < GUIDE.length;
+  if (!guiding && !cb.classList.contains('open') && line.scrollHeight > line.clientHeight + 2) { crierOpen(true); return; }
+  crierOpen(false);
   if (s.guide >= 0 && s.guide < GUIDE.length) {
     const g = GUIDE[s.guide];
     if (g.tool) {
@@ -1709,5 +1721,5 @@ document.addEventListener('click', (e) => {
   ceremony: (title: string) => ceremony({ race: RACE, kicker: `${CITY} is now a`, title, line: 'New to build: Watch house, Chapel' }),
   /** Jumps to a point in the current month, 0 to 1 (for tests and screenshots). */
   setProgress(p: number) { acc = p * MONTH_MS; },
-  sync, push: () => sync.push(snapshot), save, essence: () => essence(),
+  announce, sync, push: () => sync.push(snapshot), save, essence: () => essence(),
 };

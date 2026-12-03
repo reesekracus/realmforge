@@ -103,7 +103,7 @@ input[type=range]{accent-color:var(--bzB)}
 .bcard b{color:#2b1f12;font-family:Cinzel,serif;font-size:calc(14px*var(--tz));letter-spacing:.01em}
 .bcard span{font-weight:800;color:#5a3d14}
 .bcard span .i{color:#9a6a1e}
-.bcard em{font-style:normal;font-size:calc(12.5px*var(--tz));line-height:1.2;color:#5d4a33;text-align:center;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px}
+.bcard em{font-style:normal;font-size:calc(14px*var(--tz));line-height:1.15;color:#5d4a33;text-align:center;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px}
 .bcard:hover{filter:brightness(1.05)}
 .bcard[aria-pressed=true]{background:linear-gradient(rgba(255,250,235,.25),rgba(255,250,235,.25)),var(--parchTex);border:0;padding:8px 6px 10px;box-shadow:inset 0 0 12px rgba(90,55,15,.3),0 0 0 2px var(--bzA),0 0 0 5px var(--bzC),0 0 0 6px var(--bzA),0 0 18px rgba(226,181,106,.55);transform:translateY(-2px)}
 .bcard.locked{opacity:1;filter:grayscale(.85) brightness(.72) contrast(.95)}
@@ -112,7 +112,7 @@ input[type=range]{accent-color:var(--bzB)}
 .bcard.poor span{color:#9a2b18}
 #app.browser .bcard{min-height:170px}
 #app.browser .cards{gap:12px 10px;padding:0 20px}
-@media (max-width:380px){.bcard em{-webkit-line-clamp:2}}
+
 
 /* ---------- the Hall of Realms ---------- */
 #hall{background:#141214}
@@ -255,7 +255,7 @@ img.i.l.pi{width:36px;height:36px}
 #atmo{position:absolute;inset:0;pointer-events:none;z-index:1;--z:1;--cx:0px;--cy:0px}
 #atmo i{position:absolute;inset:0}
 /* cloud shadows lie on the ground: they pan and zoom with the map and drift with the wind */
-#atmo .shade{background:url(/art/ui/cloudshade.webp) 0 0/calc(2048px*var(--z)) calc(2048px*var(--z)) repeat;background-position:calc(var(--cx) + var(--drift)*var(--z)) calc(var(--cy) + var(--drift)*var(--z)*.35);mix-blend-mode:multiply;opacity:.75;animation:wind 240s linear infinite;
+#atmo .shade{background:url(/art/ui/cloudshade.webp) 0 0/calc(2048px*var(--z)) calc(2048px*var(--z)) repeat;background-position:calc(var(--cx) + var(--drift)*var(--z)) calc(var(--cy) + var(--drift)*var(--z)*.35);mix-blend-mode:multiply;opacity:.32;animation:wind 240s linear infinite;
   --e0:calc(25% + var(--tile,1%)*1.1);--e1:calc(25% + var(--tile,1%)*3.2);
   -webkit-mask-image:linear-gradient(to bottom right,transparent var(--e0),#000 var(--e1)),linear-gradient(to bottom left,transparent var(--e0),#000 var(--e1)),linear-gradient(to top right,transparent var(--e0),#000 var(--e1)),linear-gradient(to top left,transparent var(--e0),#000 var(--e1));
   mask-image:linear-gradient(to bottom right,transparent var(--e0),#000 var(--e1)),linear-gradient(to bottom left,transparent var(--e0),#000 var(--e1)),linear-gradient(to top right,transparent var(--e0),#000 var(--e1)),linear-gradient(to top left,transparent var(--e0),#000 var(--e1));
@@ -266,7 +266,7 @@ img.i.l.pi{width:36px;height:36px}
 #atmo .light{background:radial-gradient(ellipse 90% 70% at 18% 8%,rgba(255,206,130,.22),transparent 60%),linear-gradient(160deg,transparent 55%,rgba(40,50,90,.16));mix-blend-mode:soft-light}
 #atmo.s0 .light{opacity:.8}
 #atmo.s2 .light{background:radial-gradient(ellipse 90% 70% at 18% 8%,rgba(255,170,80,.3),transparent 62%),linear-gradient(160deg,transparent 55%,rgba(60,40,70,.18))}
-#atmo.s3 .shade{opacity:.45}
+#atmo.s3 .shade{opacity:.2}
 #atmo.s3 .light{background:radial-gradient(ellipse 90% 70% at 18% 8%,rgba(220,235,255,.18),transparent 60%),linear-gradient(160deg,transparent 50%,rgba(30,50,90,.2))}
 #atmo.deep{display:none}
 .still #atmo .shade{animation:none}
@@ -283,3 +283,19 @@ img.i.l.pi{width:36px;height:36px}
 .crier .b img.cbell{position:absolute;right:-6px;bottom:-5px;width:22px!important;height:22px!important;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
 .crier.danger .b{box-shadow:0 0 0 2px #b3412e,0 2px 4px rgba(0,0,0,.45)}
 .crier.omen .b{box-shadow:0 0 0 2px #7a5aa0,0 2px 4px rgba(0,0,0,.45)}
+
+/* ---------- phones: the Need panel and the crier stay short, so the map keeps the screen ---------- */
+#app:not(.browser) .need{padding:6px 8px 5px;gap:3px;line-height:1.05}
+#app:not(.browser) .need .bars{gap:7px}
+#app:not(.browser) .need .col{gap:3px}
+#app:not(.browser) .need .tr{height:28px}
+#app:not(.browser) .need .col img.pi{width:20px;height:20px}
+#app:not(.browser) .h4 .crier{align-items:center;min-height:56px;padding-top:4px;padding-bottom:4px}
+#app:not(.browser) .crier b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;line-height:1.25}
+#app:not(.browser) .crier.open b{-webkit-line-clamp:12}
+#app:not(.browser) .crier small{line-height:1.2}
+#app:not(.browser) .crier.guide b{-webkit-line-clamp:2}
+/* the four stat chips share the phone's width instead of running off the edge */
+#app:not(.browser) .h2{right:12px}
+#app:not(.browser) .h2 .chip{flex:1 1 0;min-width:0;justify-content:center;padding:0 8px 0 6px;gap:4px}
+@media (max-width:400px){#app:not(.browser) .h2 .chip img.pi{width:27px;height:27px;margin:-3px -2px -3px -3px}#app:not(.browser) .h2 .chip{padding:0 6px 0 5px;gap:3px;font-size:15px}}
