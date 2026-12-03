@@ -21,8 +21,13 @@ Trimmed, faded and levelled for the game. Thank you to every composer.
 SOUND EFFECTS AND AMBIENCE
 SFXMint CC0 Sound Effects (sfxmint.com; huggingface.co/datasets/flreey/sfxmint-cc0-sound-effects), CC0 1.0.
   hammer, chisel, hand saw, shovel, rock crumbling, crate break, coin on table, scroll, card flip, trumpet fanfare,
-  angelic choir, temple bell, fire crackling, flood water, war drum, angry crowd, arrow, chainmail, crowd cheer,
+  angelic choir, temple bell, fire crackling, flood water, war drum, arrow, chainmail,
   monster, stone door, treasure chest, harp pluck, French horn, crow, sack drop, birds, ocean and ships,
-  river, night, cave, stream, market crowd, rain, blizzard wind and bonfire ambiences.
+  river, night, cave, stream, rain, blizzard wind and bonfire ambiences.
+  The town bustle (amb_town) is mixed for the game from SFXMint hammer, chisel, chopping, cart, footsteps,
+  dishes, sack, keys, shovel, iron gate, coin and stone mill sounds. The feast and victory bells (cheer) are
+  the SFXMint temple bell and war drum. No sound in the game has crowds or speech in it.
+Sword clashes in the battle sound: "20 Sword Sound Effects (Attacks and Clashes)" by StarNinjas. CC0 1.0.
+  https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes
 SFX Kit by Wyzowl (github.com/wyzowl/sfx-kit), CC0 1.0: soft button tap, toggle and the 'can't do that' knock.
 

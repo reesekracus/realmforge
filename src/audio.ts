@@ -14,7 +14,7 @@ export type Sfx =
   | 'build_wood' | 'build_stone' | 'saw' | 'road' | 'bridge' | 'demolish' | 'demolish_wood'
   | 'coin' | 'fanfare' | 'wonder' | 'bell' | 'fire' | 'flood' | 'wardrum' | 'battle' | 'cheer'
   | 'roar' | 'stone_door' | 'chest' | 'harp' | 'horn' | 'crow' | 'sack' | 'bird' | 'ships';
-type Bed = 'amb_river' | 'amb_night' | 'amb_cave' | 'amb_stream' | 'amb_market' | 'amb_rain' | 'amb_wind' | 'amb_fire';
+type Bed = 'amb_river' | 'amb_night' | 'amb_cave' | 'amb_stream' | 'amb_town' | 'amb_rain' | 'amb_wind' | 'amb_fire';
 export type Mood = 'day' | 'calm' | 'danger';
 
 /** What the player is looking at, which picks the music and the ambience. */
@@ -126,8 +126,8 @@ function ambience(sc: Scene) {
     : winter ? { amb_wind: 0.55, ...(orc ? { amb_fire: 0.35 } : {}) }
     : orc ? { amb_fire: 0.45, amb_stream: 0.25 }
     : { amb_river: sc.race === 'elves' ? 0.5 : 0.4, ...(sc.season === 2 ? { amb_rain: 0.25 } : {}) };
-  // The town's own murmur grows with it.
-  if (!sc.deep && sc.people > 60) want.amb_market = Math.min(0.45, sc.people / 2500);
+  // The town's own bustle (workshops, carts and footsteps, no voices) grows with it.
+  if (!sc.deep && sc.people > 60) want.amb_town = Math.min(0.45, sc.people / 2500);
   for (const k of new Set<Bed>([...beds.keys(), ...wanted.keys(), ...(Object.keys(want) as Bed[])])) void bed(k, want[k] ?? 0);
 }
 /** Now and then a bird, or a crow over the orcs. */

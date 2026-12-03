@@ -907,7 +907,7 @@ function renderSheet() {
         ${tog('muted', !prefs.muted, 'All sound', prefs.muted ? 'All sound is off.' : 'Music, effects and the sounds of the land.')}
         <div class="opt"><span>Music</span>${seg('music', VOLUMES, near(prefs.music), 'Music volume')}</div>
         <div class="opt"><span>Effects<br><span class="hint">Building, alarms and buttons.</span></span>${seg('effects', VOLUMES, near(prefs.effects), 'Effects volume')}</div>
-        <div class="opt"><span>Ambience<br><span class="hint">River, birds, wind and the murmur of the town.</span></span>${seg('ambient', VOLUMES, near(prefs.ambient), 'Ambience volume')}</div>
+        <div class="opt"><span>Ambience<br><span class="hint">River, birds, wind and the bustle of the town.</span></span>${seg('ambient', VOLUMES, near(prefs.ambient), 'Ambience volume')}</div>
         <p class="hint">All music and sounds are free to use. Every composer is named under Credits.</p></div>
       ${installBlock()}
       <div class="sgroup"><div class="slab"><span>Display</span></div>
