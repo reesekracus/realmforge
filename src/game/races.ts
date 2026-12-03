@@ -75,8 +75,10 @@ export const RULES: Record<Race, RaceRules> = {
   // Appendix A: Dwarves live about 250 years, fewer than a third are women, and they multiply slowly.
   dwarves: {
     name: 'Dwarves', childhood: 144, ageing: 1 / 480, elderDeath: 0.01, elderWinter: 1.25, kidDeath: 0.001, adultDeath: 0.0008, hunger: 0.04,
-    births: 0.006, food: 1.2, settlers: { base: 1, rate: 0.008, minMood: 50, needs: 'treasury' }, leave: { below: 30, rate: 0.02, always: 0 },
-    moodSpeed: 0.3, watch: 5, tower: 6, muster: 0, winterMood: -1, start: { people: 36, kids: 8, elders: 6 }, founders: { people: 8, kids: 1, elders: 1 }, spirit: 'mood', econ: ECON0,
+    births: 0.006, food: 1.2, settlers: { base: 2, rate: 0.008, minMood: 50, needs: 'treasury' }, leave: { below: 30, rate: 0.02, always: 0 },
+    moodSpeed: 0.3, watch: 5, tower: 6, muster: 0, winterMood: -1, start: { people: 36, kids: 8, elders: 6 }, founders: { people: 8, kids: 1, elders: 1 }, spirit: 'mood',
+    // Balance pass (2026-12): dwarves resent a heavy tithe most, and a hold with no bastion feels naked.
+    econ: { fee: 0.12, innPer: 25, tithe: [1.5, 5], debt: true, raid: { bandits: 0.12, raiders: 0.25, grief: 8, noWatch: 15 }, garrison: 12, raiders: 75, gold: 1500 },
   },
   // Orcs are born, not made; they multiply fast, die young and fight among themselves.
   orcs: {

@@ -2,7 +2,7 @@
 import { it } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { stepMonth } from '../src/game/sim';
-import { newGame, UndoStep } from '../src/game/state';
+import { newGame, UndoStep, wonderStage } from '../src/game/state';
 import { newThreats, stepThreats } from '../src/game/threats';
 import { tierOf } from '../src/game/catalog';
 import { play } from './bot';
@@ -41,7 +41,7 @@ it.skipIf(!env.HUMAN)('human founding playthroughs', () => {
       for (const [k, v] of Object.entries(r.gold)) if (typeof v === 'number') y[k] = (y[k] ?? 0) + v;
       if (i % 12 === 11) {
         const costs = r.gold.upkeep + (r.gold.wages ?? 0) + r.gold.roads;
-        years.push({ y: s.month / 12, people: s.people, gold: s.gold, months: +(s.gold / Math.max(1, costs)).toFixed(1), tithe: s.tithe, mood: s.mood, stores: s.stores, staffing: +r.staffing.toFixed(2), homes: r.homes, lv: r.levels, b: s.map.buildings.filter((b) => !b.ruin).length, ruins: s.map.buildings.filter((b) => b.ruin).length, aether: s.aether ?? 0, felled: s.felled ?? 0, riteM, wonder: s.map.buildings.find((b) => b.type === 'wonder')?.stage ?? 0, g: y, mood_rows: r.mood });
+        years.push({ y: s.month / 12, people: s.people, gold: s.gold, months: +(s.gold / Math.max(1, costs)).toFixed(1), tithe: s.tithe, mood: s.mood, stores: s.stores, staffing: +r.staffing.toFixed(2), homes: r.homes, lv: r.levels, b: s.map.buildings.filter((b) => !b.ruin).length, ruins: s.map.buildings.filter((b) => b.ruin).length, aether: s.aether ?? 0, felled: s.felled ?? 0, riteM, wonder: wonderStage(s), deep: s.deep ? Object.fromEntries(Object.entries(s.deep.buildings.reduce((a, b) => { a[b.type] = (a[b.type] ?? 0) + 1; return a; }, {}))) : null, door: s.deep?.opened ?? null, g: y, mood_rows: r.mood });
         y = {};
       }
     }

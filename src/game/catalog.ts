@@ -41,6 +41,10 @@ export const WONDER_COST = [2000, 5000, 12000] as const;
 
 /** Gold a month from a fully worked mine shaft on each kind of seam. */
 export const MINE = { ore: 22, gems: 45 } as const;
+/** Gold in a seam before it runs dry: about 11 years of a gold seam, 11 of a gem seam. */
+export const SEAM_GOLD = { ore: 3000, gems: 6000 } as const;
+/** Gold a seam still holds. */
+export const seamLeft = (b: { type: string; left?: number }) => b.left ?? SEAM_GOLD[b.type as 'ore' | 'gems'] ?? 0;
 /** Glowcaps from a fully worked mushroom hall each month. */
 export const MUSHROOMS = 26;
 /** Food a dwarven Trade hall buys from lowland traders each month, and the gold it costs. */
@@ -85,17 +89,17 @@ export const BUILD: Record<BuildingType | 'road', BuildDef> = {
   quay: { name: 'Westward Quay', cost: 300, cat: 'village', desc: 'White ships for the West', tier: 'Town', jobs: 2, upkeep: 3, bank: true, only: 'elves', does: 'Half as many elves sail West, and those who sail leave aether behind as a parting gift. While the aether is full, their songs come back over the sea and lift the mood. Must stand by the water.' },
   grudge: { name: 'Grudge hall', cost: 120, cat: 'village', desc: 'Every wrong, carved in stone', tier: 'Village', jobs: 2, upkeep: 2, only: 'dwarves', does: 'Grudges fade twice as fast, and every raid beaten off lifts the hold’s mood for a year: a grudge settled.' },
   runeforge: { name: 'Rune-forge', cost: 280, cat: 'workshops', desc: 'Runes struck into steel', tier: 'Town', jobs: 3, upkeep: 4, only: 'dwarves', does: 'The Hold-guard, bastions and the garrison fight 25% harder, and forge tools help the farms 20%, not 10%. Must stand within 2 tiles of a Great forge.' },
-  vault: { name: 'Hoard vault', cost: 250, cat: 'deep', deep: true, desc: 'The hold’s gold, under rune and stone', tier: 'Town', jobs: 2, upkeep: 2, only: 'dwarves', does: 'Raiders can never carry off the gold, and the hoard cheers the hold more: up to 12 mood from the treasury, not 8.' },
+  vault: { name: 'Hoard vault', cost: 250, cat: 'deep', deep: true, desc: 'The hold’s gold, under rune and stone', tier: 'Town', jobs: 2, upkeep: 2, only: 'dwarves', does: 'Raiders who break in carry off only half the gold they would, and the hoard cheers the hold more: up to 6 mood from the treasury, not 4.' },
   pikes: { name: 'Skull pikes', cost: 15, cat: 'defense', desc: 'Cheap and grim', only: 'orcs', does: 'Raises Fear in huts within 5 tiles. The quick fix when the horde starts to brawl.' },
   kennels: { name: 'Warg kennels', cost: 60, cat: 'food', desc: 'Wargs hunt the wastes', jobs: 2, upkeep: 1, only: 'orcs', does: 'Wargs hunt the wastes for 20 food a month in every season, with no forest needed, and 4 wargs fight in every raid.' },
   warcamp: { name: 'War camp', cost: 260, cat: 'defense', desc: 'Warbands and a garrison', tier: 'Town', jobs: 6, upkeep: 10, only: 'orcs', does: 'A garrison of 12 meets every raid. Each spring a warband marches out and comes back with loot and captives, and sometimes it loses a few.' },
   shadowforge: { name: 'Shadow-forge', cost: 300, cat: 'workshops', desc: 'Dark iron, poisoned land', tier: 'Town', jobs: 4, only: 'orcs', does: 'Makes 40 gold a month and doubles the help of war forges within 8 tiles. But it blights the land within 4 tiles, and the blight creeps a tile a year: blighted fields grow nothing and trees wither.' },
   wonder: { name: 'The Great Cathedral', cost: WONDER_COST[0], cat: 'village', desc: 'A Wonder, raised in three stages', tier: 'City', jobs: 8, upkeep: 10, wonder: true, does: 'Each stage lifts the mood of the whole city. Finished, its bells give a month more warning of every threat, and people live longer: a tenth fewer deaths.' },
   shrine: { name: 'Shrine-stone', cost: 180, cat: 'aether', desc: 'Draws aether from the ley', tier: 'Town', upkeep: 3, does: 'Draws aether from the ley and calms homes within 7 tiles.' },
-  mshaft: { name: 'Mine shaft', cost: 110, cat: 'deep', deep: true, desc: 'Mines a seam beside it', jobs: 4, upkeep: 2, does: `Mines the gold or gem seam beside it: ${MINE.ore} gold a month from gold, ${MINE.gems} from gems, when fully worked.` },
+  mshaft: { name: 'Mine shaft', cost: 110, cat: 'deep', deep: true, desc: 'Mines a seam beside it', jobs: 4, upkeep: 2, does: `Mines the gold or gem seam beside it: ${MINE.ore} gold a month from gold, ${MINE.gems} from gems, when fully worked, until the seam runs dry.` },
   mhall: { name: 'Mushroom hall', cost: 90, cat: 'deep', deep: true, desc: 'Glowcaps feed the hold', jobs: 3, upkeep: 1, does: `Grows ${MUSHROOMS} glowcaps a month in every season, winter too.` },
-  ore: { name: 'Gold seam', cost: 0, cat: 'deep', deep: true, found: true, desc: '', does: 'A seam of gold in the rock. Sink a mine shaft beside it.' },
-  gems: { name: 'Gem seam', cost: 0, cat: 'deep', deep: true, found: true, desc: '', does: 'Rubies and moonstones in the rock. A mine shaft beside it earns twice what gold does.' },
+  ore: { name: 'Gold seam', cost: 0, cat: 'deep', deep: true, found: true, desc: '', does: 'A seam of gold in the rock. Sink a mine shaft beside it. It holds about 3,000 gold before it runs dry.' },
+  gems: { name: 'Gem seam', cost: 0, cat: 'deep', deep: true, found: true, desc: '', does: 'Rubies and moonstones in the rock. A mine shaft beside it earns twice what gold does, and the seam holds twice as much.' },
   sdoor: { name: 'The Sealed Door', cost: 0, cat: 'deep', deep: true, found: true, desc: '', does: 'Carved with runes older than the hold: “Let what sleeps below stay sleeping.”' },
 };
 
