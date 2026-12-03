@@ -30,10 +30,25 @@ export function riteBlock(s: GameState, k: RiteKind): string {
 }
 
 /** Holds a rite: spends the aether. Returns why not, or '' when it is done. */
-export function holdRite(s: GameState, k: RiteKind): string {
+export function holdRite(s: GameState, k: RiteKind, standing = false): string {
   const why = riteBlock(s, k);
   if (why) return why;
   s.aether = (s.aether ?? 0) - RITES[k].cost;
-  s.rite = { kind: k, until: s.month + RITE_MONTHS };
+  s.rite = { kind: k, until: s.month + RITE_MONTHS, ...(standing ? { standing: true } : {}) };
   return '';
+}
+
+/** Keeps the rite that holds now going, season after season, while the aether lasts (or stops that). */
+export function setStanding(s: GameState, on: boolean) {
+  if (s.rite && s.rite.until > s.month) s.rite.standing = on || undefined;
+}
+
+/** A standing rite that has just run out is held again, if a shrine stands and the aether pays. Returns true when it renewed. */
+export function renewRite(s: GameState): boolean {
+  const r = s.rite;
+  if (!r?.standing || r.until > s.month) return false;
+  if (!s.map.buildings.some((b) => !b.ruin && (b.type === 'shrine' || b.type === 'leygrove')) || (s.aether ?? 0) < RITES[r.kind].cost) { r.standing = undefined; return false; }
+  s.aether = (s.aether ?? 0) - RITES[r.kind].cost;
+  r.until = s.month + RITE_MONTHS;
+  return true;
 }

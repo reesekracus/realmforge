@@ -298,3 +298,9 @@ img.i.l.pi{width:36px;height:36px}
 #app:not(.browser) .h2{right:12px}
 #app:not(.browser) .h2 .chip{flex:1 1 0;min-width:0;justify-content:center;padding:0 8px 0 6px;gap:4px}
 @media (max-width:400px){#app:not(.browser) .h2 .chip img.pi{width:27px;height:27px;margin:-3px -2px -3px -3px}#app:not(.browser) .h2 .chip{padding:0 6px 0 5px;gap:3px;font-size:15px}}
+/* Rites: the name over a line of what it does, wrapping on narrow screens. */
+.rites{display:grid;gap:8px;margin-top:8px}
+.rites .btn{height:auto;min-height:52px;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;white-space:normal;padding:8px 16px;text-align:left}
+.rites .btn span{display:inline-flex;align-items:center;gap:8px}
+.rites .btn small{font:500 calc(13px*var(--tz)) "Alegreya Sans";letter-spacing:0;text-transform:none;opacity:.85;line-height:1.25}
+#standBtn{margin-top:8px}

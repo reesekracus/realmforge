@@ -61,7 +61,7 @@ export interface GameState {
   /** Aether drawn by shrines and ley groves, spent on rites. */
   aether?: number;
   /** The rite that holds now, until a month. */
-  rite?: { kind: RiteKind; until: number } | null;
+  rite?: { kind: RiteKind; until: number; standing?: boolean } | null;
   /** Orcs: the warband that marched out in spring, home again the month after. */
   warband?: { n: number; back: number } | null;
   /** Dwarves: the lost clans have come home to the Throne Hall. */
@@ -95,7 +95,8 @@ export function newGame(seed = 7, race: Race = 'humans', start: Start = 'hamlet'
   const keep = map.buildings.find((b) => b.type === 'keep')!;
   const st = start === 'founding' ? RULES[race].founders : RULES[race].start;
   return {
-    version: 1, map, gold: start === 'founding' ? RULES[race].econ.gold : 1000, people: st.people, kids: st.kids, elders: st.elders, stores: 260, mood: 70, tithe: 10, month: 0, speed: 1, paused: false, guide: 0, report: null, threats: newThreats(),
+    version: 1, map, gold: start === 'founding' ? RULES[race].econ.gold : 1000, people: st.people, kids: st.kids, elders: st.elders, stores: 260, mood: 70, tithe: race === 'elves' ? 8 : 10, // elves start at their 8% line, so the grove isn't sour from day one
+    month: 0, speed: 1, paused: false, guide: 0, report: null, threats: newThreats(),
     race, city: INFO[race].city, ...(race === 'orcs' ? { captives: 0 } : {}), felled: 0,
     ...(race === 'dwarves' ? { deep: generateDeep(seed, map.size, keep) } : {}),
   };

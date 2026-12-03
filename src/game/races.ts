@@ -27,8 +27,8 @@ export interface RaceRules {
   births: number;
   /** Food each person eats a month (a farm grows about 30). */
   food: number;
-  /** Settlers each month: base + rate × people × mood, when mood is at least minMood. Null: none come. */
-  settlers: { base: number; rate: number; minMood: number; needs?: 'forest' | 'treasury' } | null;
+  /** Settlers each month: base + rate × people × mood, when mood is at least minMood (hamlet: the line while still a Hamlet). Null: none come. */
+  settlers: { base: number; rate: number; minMood: number; hamlet?: number; needs?: 'forest' | 'treasury' } | null;
   /** Leaving: `rate` a month while mood is below `below`; `always` a month whatever the mood. */
   leave: { below: number; rate: number; always: number };
   /** Share of the gap to the target mood closed each month. */
@@ -68,8 +68,9 @@ export const RULES: Record<Race, RaceRules> = {
   // Tolkien: Elves do not age or sicken, marry young and have few children, and grow weary of the world.
   elves: {
     name: 'Elves', childhood: 192, ageing: 0, elderDeath: 0, elderWinter: 1, kidDeath: 0.0002, adultDeath: 0.0004, hunger: 0.02,
-    births: 0.003, food: 0.7, settlers: { base: 1, rate: 0.01, minMood: 55 }, leave: { below: 45, rate: 0.01, always: 0.0005 },
-    moodSpeed: 0.25, watch: 4, tower: 9, muster: 0, winterMood: -1, start: { people: 30, kids: 6, elders: 0 }, founders: { people: 8, kids: 1, elders: 0 }, spirit: 'mood', econ: ECON0,
+    births: 0.003, food: 0.7, settlers: { base: 2, rate: 0.01, minMood: 55, hamlet: 50 }, leave: { below: 45, rate: 0.01, always: 0.0005 },
+    moodSpeed: 0.25, watch: 4, tower: 9, muster: 0, winterMood: -1, start: { people: 30, kids: 6, elders: 0 }, founders: { people: 8, kids: 1, elders: 0 }, spirit: 'mood',
+    econ: { fee: 0.12, innPer: 25, tithe: [1.5, 3], debt: true, raid: { bandits: 0.12, raiders: 0.25, grief: 8, noWatch: 10 }, garrison: 8, raiders: 75, gold: 1000 },
   },
   // Appendix A: Dwarves live about 250 years, fewer than a third are women, and they multiply slowly.
   dwarves: {

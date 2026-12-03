@@ -29,7 +29,8 @@ describe('each race lives by its own rules', () => {
     expect(minutes('humans')).toBeGreaterThan(30); expect(minutes('humans')).toBeLessThan(50);
     expect(minutes('orcs')).toBeLessThan(50);
     expect(minutes('dwarves')).toBeGreaterThan(minutes('humans')); expect(minutes('dwarves')).toBeLessThan(65);
-    expect(minutes('elves')).toBeGreaterThan(minutes('dwarves')); expect(minutes('elves')).toBeLessThan(70);
+    // Elves were balanced on their own (2026-12): slower than Men, about as slow as dwarves until the dwarf pass.
+    expect(minutes('elves')).toBeGreaterThan(minutes('humans')); expect(minutes('elves')).toBeLessThan(70);
   });
 
   it('elves never grow old, and some sail West', () => {
