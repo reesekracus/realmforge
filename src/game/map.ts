@@ -46,6 +46,8 @@ export interface Building {
   ruin?: boolean;
   /** Seams only: gold still in the rock (unset: untouched, a full seam). */
   left?: number;
+  /** Seams behind the Sealed Door: they hold twice the gold. */
+  rich?: 1;
   /** Homes only: level 2 or 3, grown in place once the services they need are in reach. */
   lvl?: 2 | 3;
   /** The month it was built (orchards bear from their third year). */
@@ -63,6 +65,8 @@ export interface GameMap {
   soil?: number;
   /** The Deep only: the Sealed Door has been opened. */
   opened?: number;
+  /** The Deep only: the month the last horror came up from below. */
+  horror?: number;
 }
 
 export const MAP_SIZE = 64;
@@ -272,7 +276,13 @@ export function openDoor(m: GameMap, month: number): number[] {
   if (i < 0) return [];
   const d = m.buildings[i], changed: number[] = [];
   m.buildings.splice(i, 1); reindexMap(m);
-  m.tiles.forEach((t, k) => { if (t.seal) { delete t.seal; changed.push(k); } });
+  m.tiles.forEach((t, k) => {
+    if (!t.seal) return;
+    delete t.seal; changed.push(k);
+    // The richest seams in the mountain lie beyond the door.
+    const o = t.b >= 0 ? m.buildings[t.b] : null;
+    if (o && (o.type === 'ore' || o.type === 'gems') && o.left === undefined) o.rich = 1;
+  });
   const dt = tileAt(m, d.x, d.y)!; dt.g = 'road'; changed.push(d.y * m.size + d.x);
   reveal(m, d.x, d.y);
   m.opened = month;

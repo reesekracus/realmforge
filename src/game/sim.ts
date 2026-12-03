@@ -1,4 +1,4 @@
-import { BUILD, LEVEL_TITHE, MINE, MUSHROOMS, seamLeft, TRADE_FOOD, TRADE_PRICE, UPGRADE_COST, bedsOf, tierOf, tierRank } from './catalog';
+import { BUILD, HORROR, LEVEL_TITHE, MINE, MUSHROOMS, seamLeft, TRADE_FOOD, TRADE_PRICE, UPGRADE_COST, bedsOf, tierOf, tierRank } from './catalog';
 import { coverage, farmYield, inReach } from './reach';
 import { GameState, MonthReport, season, wonderStage } from './state';
 import { AETHER, renewRite, riteOn } from './rites';
@@ -127,7 +127,7 @@ export function stepMonth(s: GameState): MonthReport {
   const hard = hardWinter(s);
   const count = (t: string) => bs.filter((b) => b.type === t).length;
   // The Deep's halls and shafts employ and cost like any building.
-  const deepB = s.deep?.buildings.filter((b) => !BUILD[b.type].found) ?? [];
+  const deepB = s.deep?.buildings.filter((b) => !BUILD[b.type].found && !b.ruin) ?? [];
   // Homes grow to level 2 with a well and a market in reach, and to level 3 in a town with faith, an inn and a school too.
   // Growing costs gold; a home that loses its services slips back a level.
   const upgrades = growHomes(s, bs);
@@ -147,6 +147,18 @@ export function stepMonth(s: GameState): MonthReport {
   const inAny = (t: string, list: { x: number; y: number }[]) => { const src = bs.filter((b) => b.type === t); return list.length && src.length ? list.filter((o) => src.some((g) => inReach(t as never, g.x, g.y, o.x, o.y))).length / list.length : 0; };
   /** Rounds a small flow up or down by a fixed per-month draw, so fractions still add up over time. */
   const roundish = (v: number, salt: number) => Math.floor(v + draw(m.seed, s.month, salt));
+  // The Sealed Door is open: until the Throne Hall is finished, things come up from below.
+  // They wreck the shaft or hall nearest the rich seams and take the miners. Each barracks halves the chance.
+  let horror: [number, number, number] | undefined;
+  const dp = s.deep;
+  if (race === 'dwarves' && dp?.opened !== undefined && ws < 3 && s.month - dp.opened >= 3 && draw(m.seed, s.month, 61) < HORROR.chance * 0.5 ** count('barracks')) {
+    const rich = dp.buildings.filter((b) => b.rich);
+    const near = (b: { x: number; y: number }) => Math.min(...rich.map((o) => Math.abs(o.x - b.x) + Math.abs(o.y - b.y)), 99);
+    const prey = dp.buildings.filter((b) => !b.ruin && (b.type === 'mshaft' || b.type === 'mhall')).sort((a, b) => near(a) - near(b))[0];
+    const lost = HORROR.lost[0] + Math.floor(draw(m.seed, s.month, 62) * (HORROR.lost[1] - HORROR.lost[0] + 1));
+    if (prey) { prey.ruin = true; horror = [prey.x, prey.y, lost]; } else horror = [-1, -1, lost];
+    dp.horror = s.month;
+  }
 
   // Food: every farm grows by its fields and soil.
   const farmsList = bs.filter((b) => b.type === 'farm');
@@ -344,6 +356,7 @@ export function stepMonth(s: GameState): MonthReport {
       if (grudge) mood.push([`An old grudge: the ${grudge.kind}`, -6]);
       if (hall && done.some((t) => t.result!.outcome === 'driven' && s.month - t.strike <= 12)) mood.push(['A grudge settled', 5]);
       if (s.deep?.opened !== undefined && ws < 3) mood.push(['Something stirs below the Sealed Door', -5]);
+      if (s.deep?.horror !== undefined && s.month - s.deep.horror < HORROR.months) mood.push(['A horror from below', HORROR.mood]);
     }
   }
   // The Starbloom Tree in full bloom: the realm's mood never falls below 50.
@@ -374,7 +387,7 @@ export function stepMonth(s: GameState): MonthReport {
   const [inf, ter] = fearBand(s);
   const fight = orcs && spirit0 < inf ? 0.02 : R.adultDeath;
   const dK = Math.min(s.kids, roundish(s.kids * (R.kidDeath * heal + hunger), 4));
-  const dA = Math.min(adults, roundish(adults * (fight * heal + hunger), 5));
+  const dA = Math.min(adults, roundish(adults * (fight * heal + hunger), 5) + (horror?.[2] ?? 0));
   const winterK = sn === 3 ? R.elderWinter * (hard ? 2 - 0.5 * healed : 1) : 1;
   const dE = Math.min(s.elders, roundish(s.elders * (R.elderDeath * winterK * heal + hunger), 6));
   const cold = hard ? Math.min(dE, Math.round(s.elders * R.elderDeath * R.elderWinter * (1 - 0.5 * healed))) : 0;
@@ -457,7 +470,7 @@ export function stepMonth(s: GameState): MonthReport {
     food: { grown, eaten, fed, farms, soil, millBonus, toolBonus, season: sn, ...(wild || wildYear ? { hunted, fished, fruit, wildYear, ...(wargs ? { wargs } : {}) } : {}), ...(bakeBonus ? { bakeBonus } : {}), ...(mushrooms ? { mushrooms } : {}), ...(tradeHalls ? { bought } : {}) },
     gold: { tithe, fees, upkeep, wages, roads, firewood, net, ...(s.deep ? { mines } : {}), ...(tradeHalls ? { trade } : {}), ...(travellers ? { travellers } : {}), ...(caravans ? { caravans } : {}), ...(tolls ? { tolls } : {}), ...(boats ? { boats } : {}), ...(shadow ? { shadow } : {}), ...(upgrades.cost ? { upgrades: upgrades.cost } : {}) },
     levels: upgrades.levels, grew: upgrades.grew, slipped: upgrades.slipped,
-    people: { births, settlers, deaths, leaving, grownUp, kids: s.kids, adults: a2 - (warband?.lost ?? 0), elders: s.elders, families: Math.max(1, Math.round(s.people / 4.5)), cold, ...(orcs ? { captives: s.captives, taken, escaped, revolt, ...(warband ? { warband } : {}) } : {}), ...(clans ? { clans } : {}) },
+    people: { births, settlers, deaths, leaving, grownUp, kids: s.kids, adults: a2 - (warband?.lost ?? 0), elders: s.elders, families: Math.max(1, Math.round(s.people / 4.5)), cold, ...(orcs ? { captives: s.captives, taken, escaped, revolt, ...(warband ? { warband } : {}) } : {}), ...(clans ? { clans } : {}), ...(horror ? { horror } : {}) },
     reach, mood, demand, aether: drew, ...(tiles.length ? { tiles } : {}),
   };
   s.report = report;
@@ -542,7 +555,7 @@ export function holdFeast(s: GameState) {
 export function mineGold(d: GameMap, dig = 0) {
   let gold = 0;
   for (const b of d.buildings) {
-    if (b.type !== 'mshaft') continue;
+    if (b.type !== 'mshaft' || b.ruin) continue;
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const t = tileAt(d, b.x + dx, b.y + dy), o = t && t.b >= 0 ? d.buildings[t.b] : null;
       if (o && (o.type === 'ore' || o.type === 'gems')) {

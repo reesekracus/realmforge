@@ -43,8 +43,10 @@ export const WONDER_COST = [2000, 5000, 12000] as const;
 export const MINE = { ore: 22, gems: 45 } as const;
 /** Gold in a seam before it runs dry: about 11 years of a gold seam, 11 of a gem seam. */
 export const SEAM_GOLD = { ore: 3000, gems: 6000 } as const;
-/** Gold a seam still holds. */
-export const seamLeft = (b: { type: string; left?: number }) => b.left ?? SEAM_GOLD[b.type as 'ore' | 'gems'] ?? 0;
+/** Gold a seam still holds. Seams beyond the Sealed Door hold twice as much. */
+export const seamLeft = (b: { type: string; left?: number; rich?: 1 }) => b.left ?? (SEAM_GOLD[b.type as 'ore' | 'gems'] ?? 0) * (b.rich ? 2 : 1);
+/** The Deep after the Sealed Door is opened: the chance each month that something comes up from below, halved by each barracks. */
+export const HORROR = { chance: 0.06, mood: -8, months: 12, lost: [2, 5] } as const;
 /** Glowcaps from a fully worked mushroom hall each month. */
 export const MUSHROOMS = 26;
 /** Food a dwarven Trade hall buys from lowland traders each month, and the gold it costs. */

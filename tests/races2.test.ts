@@ -78,6 +78,22 @@ describe('the dwarves’ Deep', () => {
     expect(whyNot(s, 'mshaft', spot!.x + 1, spot!.y)).toBe('Only in the Deep');
   });
 
+  it('the seams beyond the Sealed Door hold twice the gold, and things come up from below', () => {
+    const s = dwarves(), d = s.deep!;
+    openDoor(d, s.month);
+    const rich = d.buildings.filter((o) => o.rich);
+    expect(rich.length).toBeGreaterThan(0);
+    expect(seamLeft(rich[0])).toBe(2 * SEAM_GOLD[rich[0].type as 'ore' | 'gems']);
+    const free = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: rich[0].x + dx, y: rich[0].y + dy })).find((p) => { const t = tileAt(d, p.x, p.y); return t && t.b < 0; })!;
+    tileAt(d, free.x, free.y)!.b = d.buildings.length; d.buildings.push({ type: 'mshaft', x: free.x, y: free.y });
+    s.gold = 50000;
+    let horror;
+    for (let i = 0; i < 240 && !horror; i++) horror = stepMonth(s).people.horror;
+    expect(horror).toBeTruthy();
+    expect(d.buildings.find((o) => o.type === 'mshaft')!.ruin).toBe(true);
+    expect(s.report!.mood.some(([k]) => k === 'A horror from below')).toBe(true);
+  });
+
   it('a seam runs dry after it gives up its gold', () => {
     const s = dwarves(), d = s.deep!;
     const seam = d.buildings.find((o) => o.type === 'ore')!;
