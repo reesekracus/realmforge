@@ -1,7 +1,7 @@
 import { RULES } from '../src/game/races';
 import { openDoor, tileAt } from '../src/game/map';
 import { tierOf } from '../src/game/catalog';
-import { fearBand, holdFeast, welcome } from '../src/game/sim';
+import { fearBand, holdFeast, TRIBUTE, welcome } from '../src/game/sim';
 import { holdRite } from '../src/game/rites';
 import { BuildingType } from '../src/game/map';
 import { GameState, demolish, hasWonder, nextStageCost, placeBuilding, placeRoad, raiseWonder, rebuild, rebuildCost, UndoStep, whyNot } from '../src/game/state';
@@ -90,7 +90,10 @@ export function play(s: GameState, undo: UndoStep[]) {
   const costs = r.gold.upkeep + (r.gold.wages ?? 0) + r.gold.roads + r.gold.firewood;
   // Heeds the Steward's warning that a heavy tithe keeps settlers away, once three months of costs are in hand.
   const S0 = RULES[s.race ?? 'humans'].settlers, gate = !S0 ? 0 : S0.hamlet !== undefined && s.people < 100 ? S0.hamlet : S0.minMood;
-  if (gate && s.tithe > 8 && s.mood < gate && s.gold >= costs * 3) s.tithe--;
+  // Orcs: tribute feeds Fear as well as the war chest, and the Steward says to spend a full chest, not ease the tribute.
+  // Keep Fear between the brawling and terror lines: raise tribute when Fear runs low, ease it when Terror nears.
+  if (s.race === 'orcs') { if (s.mood < 45 && s.tithe < Math.min(20, TRIBUTE.cap)) s.tithe++; else if (s.mood > 75 && s.tithe > 5) s.tithe--; }
+  else if (gate && s.tithe > 8 && s.mood < gate && s.gold >= costs * 3) s.tithe--;
   else if (s.gold > Math.max(800, costs * 24) && s.tithe > 0) s.tithe--;
   else if (s.gold < Math.max(300, costs * 12) && s.tithe < 14) s.tithe++;
   const winterNeed = r.food.eaten * 1.15;

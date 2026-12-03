@@ -8,7 +8,7 @@ import './ui/forge.css';
 import icons from './ui/icons.svg.html?raw';
 import { BUILD, CATEGORIES, CLEAR_COST, Category, UPGRADE_COST, WONDER_COST, bedsOf, builds, MINE, MUSHROOMS, TIERS, TRADE_FOOD, nextTier, tierOf, tierRank, seamLeft } from './game/catalog';
 import { BuildingType, openDoor, tileAt } from './game/map';
-import { FEAST, HUNT, ORCHARD_BEARS, roadToEdge, WARLORD, feastBlock, fearBand, feastCost, holdFeast, homeNeeds, migrate, stepMonth, welcome } from './game/sim';
+import { FEAST, HUNT, ORCHARD_BEARS, roadToEdge, WARLORD, feastBlock, fearBand, feastCost, holdFeast, homeNeeds, migrate, stepMonth, TRIBUTE, welcome } from './game/sim';
 import { AETHER, RITES, RiteKind, holdRite, riteBlock, riteOn, setStanding } from './game/rites';
 import { FOES, HOUSE_NAMES, INFO, foeName, voice } from './game/peoples';
 import { showRaceSelect, wearColours } from './race';
@@ -698,6 +698,7 @@ function month() {
     announce(`${CITY} is now a ${tier1}!${opened.length ? ' New to build: ' + opened.join(', ') + '.' : ''}`, 'omen');
     ceremony({ race: RACE, kicker: `${CITY} is now a`, title: tier1, line: opened.length ? `New to build: ${opened.join(', ')}` : undefined });
   } else if (r.food.fed < 1) announce('People are going hungry. Build farmsteads, or a mill on the river.', 'danger');
+  else if (s.gold < 0 && RACE === 'orcs') announce('The war chest is empty and the thugs go unpaid. Fear is slipping: raise the tribute, or pull down what costs most.', 'danger');
   else if (s.gold < 0) announce(rules(s).econ.debt ? 'The treasury is empty and wages go unpaid. Folk are angry: raise the tithe, or pull down what costs most.' : 'The treasury is empty. Raise the tithe or build market stalls.', 'danger');
   else if (s.gold < 150 && !(s.tips ?? []).includes('gold')) tipOnce('gold');
   else if (s.map.buildings.some((b) => (b.lvl ?? 1) > 1) && !(s.tips ?? []).includes('upgrade')) tipOnce('upgrade');
@@ -808,9 +809,9 @@ function renderSheet() {
     title = 'Treasury';
     body = `<div class="big">${fmt(s.gold)} <small>gold</small></div>
       <div class="rows" id="goldRows">${goldRows(r)}</div>
-      <div><div class="slab"><span>Tithe</span><b id="titheV">${s.tithe}%</b></div>
-      <input type="range" id="titheR" min="0" max="20" step="1" value="${s.tithe}" aria-label="Tithe rate"></div>
-      <p class="hint" style="margin:0">People accept a tithe up to 8%. Above that their mood falls${rules(s).econ.tithe[1] > rules(s).econ.tithe[0] ? ', faster with every point' : ''}; below it they cheer.${rules(s).econ.debt ? ' Fall into debt and wages go unpaid: mood drops 15, settlers stop coming and families start to leave.' : ''}</p>`;
+      <div><div class="slab"><span>${RACE === 'orcs' ? 'Tribute' : 'Tithe'}</span><b id="titheV">${s.tithe}%</b></div>
+      <input type="range" id="titheR" min="0" max="20" step="1" value="${s.tithe}" aria-label="${RACE === 'orcs' ? 'Tribute' : 'Tithe'} rate"></div>
+      ${RACE === 'orcs' ? `<p class="hint" style="margin:0">Tribute feeds Fear as well as the war chest: each point above 8% adds ${TRIBUTE.per} Fear, up to ${TRIBUTE.cap}%. Above ${TRIBUTE.cap}% the horde grumbles at the warchief’s cut, and each point costs ${TRIBUTE.over} Fear. Fall into debt and the thugs go unpaid: Fear drops 15.</p>` : `<p class="hint" style="margin:0">People accept a tithe up to 8%. Above that their mood falls${rules(s).econ.tithe[1] > rules(s).econ.tithe[0] ? ', faster with every point' : ''}; below it they cheer.${rules(s).econ.debt ? ' Fall into debt and wages go unpaid: mood drops 15, settlers stop coming and families start to leave.' : ''}</p>`}`;
   } else if (sheet === 'people') {
     const nt = nextTier(s.people), t = tierOf(s.people);
     const lo = TIERS.find(([n]) => n === t)![1];
@@ -865,7 +866,7 @@ function renderSheet() {
       <div class="rows">${r.mood.map(([l, v], i) => row(l, i === 0 ? `${v}` : signed(v), i === 0 ? '' : cls(v))).join('')}
       ${row('Heading towards', `${total}%`, 'tot')}</div>
       ${fear ? `<button class="btn sec wide" id="warlordBtn"${walking || s.gold < WARLORD.cost ? ' disabled' : ''}>${ico('fear', 'i s')}${walking ? `The Warlord walks the pits until ${SEASONS[Math.floor((s.warlord! % 12) / 3)]}` : `Summon the Warlord · ${WARLORD.cost} gold`}</button>` : ''}
-      ${tip(({ humans: 'Below 35% families start to leave. Above 50% settlers arrive.', elves: 'Elves are slow to change their minds. Below 45% they begin to sail West, and never return. Above 55% others come out of the woods (50% while the grove is a hamlet).', dwarves: 'Dwarves remember: ruins and raids weigh twice as long. Below 30% they leave. A full treasury and mood above 50% draw kin from other holds.', orcs: 'Overseers, the Black Tower and the Warlord raise Fear; full bellies and restless captives lower it. Below 30% the orcs brawl and captives escape, below 15% they burn. Above 85% workers flee and captives revolt.' } as Record<Race, string>)[s.race ?? 'humans'])}`;
+      ${tip(({ humans: 'Below 35% families start to leave. Above 50% settlers arrive.', elves: 'Elves are slow to change their minds. Below 45% they begin to sail West, and never return. Above 55% others come out of the woods (50% while the grove is a hamlet).', dwarves: 'Dwarves remember: ruins and raids weigh twice as long. Below 30% they leave. A full treasury and mood above 50% draw kin from other holds.', orcs: 'Overseers, skull pikes, the Warlord and tribute up to 12% raise Fear; tribute above 12%, an empty war chest, a lost fight, full bellies and restless captives lower it. Below 30% the orcs brawl and captives escape, below 15% they burn. Above 85% workers flee and captives revolt.' } as Record<Race, string>)[s.race ?? 'humans'])}`;
   } else if (sheet === 'need') {
     const d = r.demand;
     const list: [string, string, number, string, string][] = [
