@@ -9,7 +9,7 @@ import { INFO } from './game/peoples';
 import { RACES, Race } from './game/races';
 import { GameState, SEASONS, season, wonderStage, year } from './game/state';
 import { tierOf } from './game/catalog';
-import { ApiError, SlotRow, Sync, account, allSaves, api, deviceName, local, signOut, when } from './cloud';
+import { ApiError, SlotRow, Sync, account, allSaves, api, cleanName, deviceName, local, safeThumb, signOut, when } from './cloud';
 import { Graphics, TEXT_SIZES, VOLUMES, prefs, setPref } from './prefs';
 import { menuMusic, play, unlock } from './audio';
 import { creditsHtml } from './ui/credits';
@@ -49,9 +49,9 @@ function gather(rows: SlotRow[]): Realm[] {
     try { s = JSON.parse(json) as GameState; if (!s?.map) continue; } catch { continue; }
     const sy = new Sync(race, saveKeyFor(race));
     const r: Realm = {
-      id: 'live:' + race, race, name: sy.st.label ?? s.city ?? INFO[race].city, tier: tierOf(s.people), season: season(s), year: year(s),
+      id: 'live:' + race, race, name: cleanName(sy.st.label ?? s.city ?? INFO[race].city) || INFO[race].city, tier: tierOf(s.people), season: season(s), year: year(s),
       people: s.people, gold: s.gold, mood: s.mood, wonder: wonderStage(s), played: sy.st.saved ?? 0, device: here,
-      thumb: store.get(thumbKeyFor(race)) ?? `art/${race}_art.jpg`,
+      thumb: safeThumb(store.get(thumbKeyFor(race))) ?? `art/${race}_art.jpg`,
       sync: !signed ? 'device' : sy.st.dirty ? 'waiting' : 'online', active: true, older: [],
     };
     out.push(r); bySlot.add(sy.st.slot);
@@ -296,7 +296,7 @@ export function showHall(): Promise<HallChoice> {
     let done = false;
     const finish = (keep: boolean) => {
       if (done) return; done = true;
-      const name = inp.value.trim().replace(/\s+/g, ' ');
+      const name = cleanName(inp.value, 24).trim().replace(/\s+/g, ' ');
       if (keep && name && name !== r.name) {
         const key = saveKeyFor(r.race), json = store.get(key);
         if (json) {

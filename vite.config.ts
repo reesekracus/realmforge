@@ -17,7 +17,7 @@ function offline(): Plugin {
       // The page is cached as './': the host redirects index.html there, and a redirect can't answer a navigation.
       for (const f of Object.keys(bundle)) if (f !== 'index.html') files.add(f);
       const walk = (d: string): string[] => readdirSync(d).flatMap((n) => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : [p]; });
-      for (const p of walk('public')) { const r = relative('public', p).split('\\').join('/'); if (!r.startsWith('audio/music/') && r !== 'sw.js') files.add(r); }
+      for (const p of walk('public')) { const r = relative('public', p).split('\\').join('/'); if (!r.startsWith('audio/music/') && r !== 'sw.js' && r !== '_headers') files.add(r); }
       const list = [...files].sort();
       const h = createHash('sha1');
       for (const f of list) { h.update(f); const b = bundle[f]; if (b) h.update(b.type === 'asset' ? b.source : b.code); else if (f !== './') { try { h.update(readFileSync(join('public', f))); } catch { /* the page */ } } }

@@ -24,7 +24,7 @@ import { RULES, Race, rules } from './game/races';
 import { PathMark, WorldView } from './render/world';
 import { Rectangle } from 'pixi.js';
 import {
-  Clash, SlotMeta, SlotRow, Sync, account, fingerprint, allSaves, deleteSave, deviceName, fetchSave, local, localOnly, pack, saveNew, signOut, when,
+  Clash, SlotMeta, SlotRow, Sync, account, cleanName, fingerprint, allSaves, deleteSave, deviceName, fetchSave, local, localOnly, pack, saveNew, signOut, when,
 } from './cloud';
 import { showLogin } from './login';
 import { creditsHtml } from './ui/credits';
@@ -127,6 +127,8 @@ const loaded = loadGame();
 const s = loaded.s;
 migrate(s);
 s.layer = 'surface';
+// The city's name is shown all over the page, so it never carries markup, whoever saved it.
+if (s.city !== undefined) s.city = cleanName(s.city, 24).trim() || INFO[RACE].city;
 const CITY = s.city ?? INFO[RACE].city;
 /** Says a line in this race's voice: the Watch is the Wardens to elves, bandits are goblins to dwarves. */
 const V = (t: string) => voice(RACE, t, CITY);
@@ -205,9 +207,9 @@ function showClash(c: Clash) {
   const here = deviceName(), there = c.meta.device === here ? `another ${here}` : `your ${c.meta.device}`;
   const sc = $('#syncS');
   sc.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="syncT"><div class="seal">${ico('device')}</div><h3 id="syncT">Saved on another device</h3>
-    <p>${c.meta.label ?? c.meta.city} was played on ${there} after this ${here} last saved.</p>
+    <p>${esc(c.meta.label ?? c.meta.city)} was played on ${esc(there)} after this ${here} last saved.</p>
     <div class="rows" style="align-self:stretch">
-      <div class="row"><span><b>${there[0].toUpperCase() + there.slice(1)}</b><br><span class="hint">${when(c.updated)}</span></span><b style="text-align:right">${SEASONS[c.meta.season]}, Year ${c.meta.year}<br><span class="hint">${fmt(c.meta.people)} people</span></b></div>
+      <div class="row"><span><b>${esc(there[0].toUpperCase() + there.slice(1))}</b><br><span class="hint">${when(c.updated)}</span></span><b style="text-align:right">${SEASONS[c.meta.season]}, Year ${c.meta.year}<br><span class="hint">${fmt(c.meta.people)} people</span></b></div>
       <div class="row"><span><b>This ${here}</b><br><span class="hint">${when(sync.st.saved ?? Date.now())}</span></span><b style="text-align:right">${SEASONS[season(s)]}, Year ${year(s)}<br><span class="hint">${fmt(s.people)} people</span></b></div>
     </div>
     <button class="btn pri wide" id="syncNew">Load the newer city</button><button class="btn sec wide" id="syncKeep">Keep this one as a separate save</button>

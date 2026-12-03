@@ -151,6 +151,7 @@ export function showLogin(opt: { canClose?: boolean; mode?: 'create' | 'signin' 
         else if (b.error === 'taken') { say(`That name and code are already taken. Choose a different code.${left(b.left)}`); shake(); digits.forEach((d) => (d.value = '')); digits[0].focus(); }
         else if (b.error === 'bad-name') { say('Names are 2 to 20 letters.', false); nameI.focus(); }
         else if (b.error === 'bad-code') say('The code is four digits.');
+        else if (b.error === 'too-many-logins') say('Too many new logins were made from this connection today. Sign in to one you have, or try again tomorrow.', false);
         else { say("Can't reach the realm's archive. Check your connection, or play on this device for now.", false); q('#lLocal').hidden = false; }
       } finally {
         busy = false; setModeLabel(); refresh();
