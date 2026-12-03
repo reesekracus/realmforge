@@ -1218,6 +1218,8 @@ addEventListener('keydown', (e) => {
 
 /* ---------- not in this build yet ---------- */
 $('#councilBtn').onclick = () => openStat('council');
+// Home: save this realm and go back to the Hall of Realms.
+$<HTMLButtonElement>('#homeBtn').onclick = (e) => { const b = e.currentTarget as HTMLButtonElement; b.disabled = true; b.classList.add('busy'); void toHall(); };
 
 /** An adviser's painted portrait, in a bronze ring. */
 const face = (role: string) => `<i class="face"><img src="art/portraits/${RACE}_${role}.webp" alt="" loading="lazy"></i>`;
