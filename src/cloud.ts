@@ -79,6 +79,15 @@ export async function join(mode: 'create' | 'signin', name: string, code: string
   setAccount(a); setLocalOnly(false);
   return a;
 }
+/** A new code for this login; every other device signed in as this player is signed out. */
+export async function changeCode(code: string): Promise<Account> {
+  const a = account();
+  if (!a) throw new ApiError(401, { error: 'signed-out' });
+  await api('POST', '/api/code', { old: a.code, code });
+  const next = { ...a, code };
+  setAccount(next);
+  return next;
+}
 /** Signs this device out and forgets the cities kept on it (they are safe in the cloud). */
 export async function signOut() {
   await api('POST', '/api/signout').catch(() => undefined);
